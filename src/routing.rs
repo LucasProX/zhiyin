@@ -1,6 +1,5 @@
 //! Global Windows audio diagnostics. No foreground tests, no per-app selection,
 //! no restriction on how many consumers can listen to the translated stream.
-//! The isolated legacy module can only undo pending 0.1.x preferences.
 use std::{collections::BTreeSet, path::Path};
 use windows::{
     core::{Interface, HRESULT, PWSTR},
@@ -22,9 +21,7 @@ use windows::{
     },
 };
 
-#[cfg(any(not(feature = "star-pilot"), test))]
 use windows::Win32::Media::Audio::eRender;
-#[cfg(any(not(feature = "star-pilot"), feature = "universal", test))]
 use windows::Win32::{
     Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
     System::Com::{
@@ -95,7 +92,6 @@ fn endpoints(flow: EDataFlow) -> windows::core::Result<Vec<(IMMDevice, String)>>
     }
 }
 
-#[cfg(any(not(feature = "star-pilot"), feature = "universal", test))]
 pub(crate) fn device_name(device: &IMMDevice) -> windows::core::Result<String> {
     unsafe {
         let store = device.OpenPropertyStore(STGM_READ)?;
@@ -110,7 +106,6 @@ pub(crate) fn device_name(device: &IMMDevice) -> windows::core::Result<String> {
     }
 }
 
-#[cfg(any(not(feature = "star-pilot"), test))]
 fn cable_name(name: &str) -> bool {
     let compact = compact_name(name);
     !compact.contains("16ch")
@@ -123,27 +118,85 @@ fn compact_name(name: &str) -> String {
         .collect()
 }
 
-#[cfg(any(not(feature = "star-pilot"), test))]
-fn cable_id() -> Result<String, String> {
-    let matches: Vec<_> = capture_devices()
-        .map_err(|e| format!("无法读取输入设备 ({e})"))?
-        .into_iter()
-        .filter(|(device, _)| device_name(device).is_ok_and(|s| cable_name(&s)))
-        .map(|(_, id)| id)
-        .collect();
-    match matches.as_slice() {
-        [] => Err("未检测到 VB-CABLE 虚拟麦克风".into()),
-        [id] => Ok(id.clone()),
-        _ => Err("检测到多个同名虚拟麦克风，已暂停连接".into()),
+fn cable_endpoint() -> Result<(String, String), String> {
+    let mut found = None;
+    for (dev, id) in capture_devices().map_err(|_| "无法读取 Windows 录音设备")? {
+        let Ok(name) = device_name(&dev) else {
+            continue;
+        };
+        if !cable_name(&name) {
+            continue;
+        }
+        if found.is_some() {
+            return Err("检测到多个同名虚拟麦克风，已暂停连接".into());
+        }
+        found = Some((id, name));
+    }
+    found.ok_or_else(|| "未检测到 VB-CABLE 虚拟麦克风".into())
+}
+
+pub fn cable_label() -> Result<String, String> {
+    let _apt = Apartment::init()?;
+    cable_endpoint().map(|x| x.1)
+}
+
+fn default_id(flow: EDataFlow, role: windows::Win32::Media::Audio::ERole) -> Option<String> {
+    unsafe {
+        let devices: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let input = devices.GetDefaultAudioEndpoint(flow, role).ok()?;
+        let p = input.GetId().ok()?;
+        let id = p.to_string().ok();
+        CoTaskMemFree(Some(p.0.cast()));
+        id
     }
 }
 
-#[cfg(any(not(feature = "star-pilot"), test))]
+// Respect the user's Windows default first. If an installer has made
+// VB-CABLE itself the default, never feed it back into its own render pin.
+fn select_source(
+    choices: Vec<(String, String)>,
+    preferred: &[Option<String>],
+) -> Result<(String, String), String> {
+    let mut real = choices
+        .into_iter()
+        .filter(|(_, name)| crate::bridge::acceptable_source(name))
+        .collect::<Vec<_>>();
+    for wanted in preferred.iter().flatten() {
+        if let Some(index) = real
+            .iter()
+            .position(|(id, _)| wanted.eq_ignore_ascii_case(id))
+        {
+            return Ok(real.swap_remove(index));
+        }
+    }
+    match real.len() {
+        1 => Ok(real.pop().unwrap()),
+        0 => Err("没有可用的麦克风，请连接麦克风后重试".into()),
+        _ => Err("无法确定声音来源，请将常用麦克风设为 Windows 默认输入".into()),
+    }
+}
+pub fn microphone() -> Result<(String, String), String> {
+    use windows::Win32::Media::Audio::{eCommunications, eConsole, eMultimedia};
+    let _apt = Apartment::init()?;
+    let rows = capture_devices()
+        .map_err(|_| "无法枚举录音设备")?
+        .into_iter()
+        .filter_map(|(d, id)| Some((id, device_name(&d).ok()?)))
+        .collect();
+    select_source(
+        rows,
+        &[
+            default_id(eCapture, eConsole),
+            default_id(eCapture, eMultimedia),
+            default_id(eCapture, eCommunications),
+        ],
+    )
+}
+
+#[cfg(test)]
 pub fn cable_available() -> bool {
-    let Ok(_apartment) = Apartment::init() else {
-        return false;
-    };
-    cable_id().is_ok()
+    cable_label().is_ok()
 }
 
 fn active_sessions(device: &IMMDevice, device_role: EDataFlow) -> windows::core::Result<Vec<u32>> {
@@ -166,7 +219,6 @@ fn active_sessions(device: &IMMDevice, device_role: EDataFlow) -> windows::core:
     }
 }
 
-#[cfg(any(not(feature = "star-pilot"), test))]
 fn other_writer(owners: &[u32], own_pid: u32) -> Option<u32> {
     owners.iter().copied().find(|&pid| pid != own_pid)
 }
@@ -186,6 +238,7 @@ fn bypass_name(pid: u32, own_pid: u32, path: Option<&str>) -> Option<String> {
         "msedge" => "Edge",
         "firefox" => "Firefox",
         "discord" | "discordcanary" | "discordptb" => "Discord",
+        "steam" | "steamwebhelper" => "Steam",
         "weixin" | "wechat" => "微信",
         "obs32" | "obs64" => "OBS",
         "kook" | "khl" => "KOOK",
@@ -203,15 +256,10 @@ pub struct CaptureApps {
     pub connected: Vec<String>,
     pub bypass: Vec<String>,
 }
-#[cfg(any(not(feature = "star-pilot"), test))]
 pub fn capture_apps() -> Result<CaptureApps, String> {
     let _apt = Apartment::init()?;
-    sessions_for(&[cable_id()?])
+    sessions_for(&[cable_endpoint()?.0])
 }
-
-/// These are device sessions, not confirmation that an individual stream
-/// uses system effects. RAW, exclusive and brokered streams may bypass them.
-#[cfg(feature = "star-pilot")]
 pub fn endpoint_apps(ids: &[String]) -> Result<CaptureApps, String> {
     let _apt = Apartment::init()?;
     if ids.iter().any(String::is_empty) {
@@ -265,7 +313,6 @@ pub(crate) fn cable_render_pin(name: &str) -> Option<bool> {
 
 /// Only a second *writer* would mix unrelated sounds into the microphone.
 /// Multiple apps reading CABLE Output are the intended use case.
-#[cfg(any(not(feature = "star-pilot"), test))]
 pub fn check_writer() -> Result<(), String> {
     let _apt = Apartment::init()?;
     let mut standard = 0;
@@ -296,393 +343,65 @@ pub fn check_writer() -> Result<(), String> {
     }
 }
 
-/// Roll back stale per-application journals from Lilt 0.1.x. There is no
-/// path to create new journals or apply new per-app preferences at runtime.
-#[cfg(not(feature = "star-pilot"))]
-pub fn recover() -> Result<(), String> {
-    legacy::recover()
-}
-
-#[cfg(not(feature = "star-pilot"))]
-mod legacy {
-    use super::*;
-    #[cfg(test)]
-    use std::io::Write;
-    use std::{
-        ffi::c_void,
-        fs::{self, File, OpenOptions},
-        path::PathBuf,
-    };
-    use windows::{
-        core::{IUnknown, GUID, HSTRING},
-        Win32::{
-            Media::Audio::{eCommunications, eConsole, eMultimedia, ERole},
-            System::{
-                Diagnostics::ToolHelp::{
-                    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
-                    TH32CS_SNAPPROCESS,
-                },
-                WinRT::RoGetActivationFactory,
-            },
-        },
-    };
-
-    // Only the exact executable names supported by 0.1.x could have a journal.
-    // These are never consulted by live mic routing or by the bypass detector.
-    fn legacy_executable(exe: &str) -> bool {
-        matches!(
-            exe.to_ascii_lowercase().as_str(),
-            "discord.exe"
-                | "discordcanary.exe"
-                | "discordptb.exe"
-                | "ts3client_win64.exe"
-                | "teamspeak.exe"
-                | "teamspeak3.exe"
-                | "mumble.exe"
-                | "kook.exe"
-                | "khl.exe"
-                | "cs2.exe"
-                | "csgo.exe"
-                | "valorant-win64-shipping.exe"
-                | "tslgame.exe"
-                | "r5apex.exe"
-                | "r5apex_dx12.exe"
-                | "deltaforceclient-win64-shipping.exe"
-                | "deltaforceclient.exe"
-                | "overwatch.exe"
-                | "rainbowsix.exe"
-                | "rainbowsix_dx11.exe"
-                | "rainbowsix_vulkan.exe"
-                | "fortniteclient-win64-shipping.exe"
-                | "escapefromtarkov.exe"
-                | "marvel-win64-shipping.exe"
-                | "cod.exe"
-                | "modernwarfare.exe"
-                | "league of legends.exe"
-                | "dota2.exe"
-                | "deadlock.exe"
-                | "vrchat.exe"
-                | "helldivers2.exe"
-                | "lethal company.exe"
-                | "phasmophobia.exe"
-                | "rustclient.exe"
-                | "dayz_x64.exe"
-                | "gta5.exe"
-                | "gta5_enhanced.exe"
-                | "rdr2.exe"
-                | "robloxplayerbeta.exe"
-                | "destiny2.exe"
-                | "sotgame.exe"
-                | "narakabladepoint.exe"
-                | "narakabladepointclient.exe"
-                | "bf6.exe"
-                | "bf2042.exe"
-                | "bfv.exe"
-                | "bf1.exe"
-        )
-    }
-
-    fn processes() -> Vec<(String, u32)> {
-        let mut found = Vec::new();
-        unsafe {
-            let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
-                return vec![];
-            };
-            let handle = Handle(snap);
-            let mut entry = PROCESSENTRY32W {
-                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
-                ..Default::default()
-            };
-            let mut ok = Process32FirstW(handle.0, &mut entry);
-            while ok.is_ok() {
-                let exe = String::from_utf16_lossy(
-                    entry
-                        .szExeFile
-                        .split(|c| *c == 0)
-                        .next()
-                        .unwrap_or_default(),
-                );
-                if legacy_executable(&exe) {
-                    let pid = entry.th32ProcessID;
-                    if let Some(path) = image_path(pid) {
-                        found.push((path, pid));
-                    }
-                }
-                ok = Process32NextW(handle.0, &mut entry);
-            }
+// The private, opt-in VB-CABLE test never changes a role. Check all six
+// defaults and both pins before allowing a synthetic test signal.
+#[cfg(test)]
+pub(crate) fn test_inventory() -> Result<serde_json::Value, String> {
+    use windows::Win32::Media::Audio::{eCommunications, eConsole, eMultimedia};
+    let _apt = Apartment::init()?;
+    let mut defaults = Vec::new();
+    let mut devices = Vec::new();
+    for (flow, side) in [(eCapture, "input"), (eRender, "output")] {
+        let list = endpoints(flow).map_err(|e| e.to_string())?;
+        let mut names = Vec::new();
+        for (dev, id) in list {
+            let name = device_name(&dev).map_err(|e| e.to_string())?;
+            let is_cable = cable_name(&name) || cable_render_pin(&name).is_some();
+            devices.push(serde_json::json!({"flow":side,"name":name,"cable":is_cable,"id":id}));
+            names.push((id, is_cable));
         }
-        found
-    }
-    const ROLES: [ERole; 3] = [eConsole, eMultimedia, eCommunications];
-    const PREFIX: &str = r"\\?\SWD#MMDEVAPI#";
-    const SUFFIX: &str = "#{2eef81be-33fa-4800-9670-1cd474972c3f}";
-
-    // Win11 21H2+ IAudioPolicyConfigFactory. The exact IID is mandatory.
-    // The prefix is IInspectable (6 entries) and 19 unrelated methods.
-    #[repr(C)]
-    struct PolicyVtable {
-        prefix: [usize; 25],
-        set: unsafe extern "system" fn(*mut c_void, u32, EDataFlow, ERole, *mut c_void) -> HRESULT,
-        get: unsafe extern "system" fn(*mut c_void, u32, EDataFlow, ERole, *mut HSTRING) -> HRESULT,
-    }
-    #[derive(Clone)]
-    #[repr(transparent)]
-    struct Policy(IUnknown);
-    // SAFETY: the factory is obtained by IID, transparently wraps IUnknown and
-    // exposes only the two methods whose signatures we know for this interface.
-    unsafe impl Interface for Policy {
-        type Vtable = PolicyVtable;
-        const IID: GUID = GUID::from_u128(0xab3d4648_e242_459f_b02f_541c70306324);
-    }
-
-    impl Policy {
-        fn open() -> Result<Self, String> {
-            unsafe {
-                RoGetActivationFactory(&HSTRING::from("Windows.Media.Internal.AudioPolicyConfig"))
-            }
-            .map_err(|_| "当前系统无法恢复旧版本的应用输入偏好".into())
-        }
-        fn read(&self, pid: u32, role: ERole) -> Result<String, String> {
-            let mut endpoint = HSTRING::new();
-            let hr =
-                unsafe { (self.vtable().get)(self.as_raw(), pid, eCapture, role, &mut endpoint) };
-            if hr.0 as u32 == 0x80070490 {
-                return Ok(String::new());
-            } // ERROR_NOT_FOUND, follow system
-            if hr.0 as u32 == 0x80070057 {
-                return Err("等待旧版本关联的应用重新使用音频".into());
-            }
-            hr.ok()
-                .map_err(|e| format!("无法读取应用麦克风设置 ({e})"))?;
-            String::from_utf16(&endpoint).map_err(|_| "应用的输入设备标识无效".into())
-        }
-        fn write(&self, pid: u32, role: ERole, id: &str) -> Result<(), String> {
-            let endpoint = HSTRING::from(id);
-            // HSTRING is a transparent handle, a null HSTRING clears one role.
-            let raw = unsafe { std::mem::transmute_copy::<HSTRING, *mut c_void>(&endpoint) };
-            let hr = unsafe { (self.vtable().set)(self.as_raw(), pid, eCapture, role, raw) };
-            hr.ok().map_err(|e| format!("无法更新应用麦克风设置 ({e})"))
-        }
-
-        // Electron apps often run audio in a separate process. Windows accepts
-        // only PIDs with an existing audio session (render or capture).
-        fn audio_pid(&self, first: u32, image: &str) -> Result<u32, String> {
-            if image_path(first).as_deref() == Some(image) && self.read(first, eConsole).is_ok() {
-                return Ok(first);
-            }
-            for (path, pid) in processes() {
-                if path == image && self.read(pid, eConsole).is_ok() {
-                    return Ok(pid);
-                }
-            }
-            Err("等待旧版本关联的应用重新使用音频".into())
+        for role in [eConsole, eMultimedia, eCommunications] {
+            let id = default_id(flow, role).ok_or("No default endpoint")?;
+            let cable = names
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(&id))
+                .ok_or("Default endpoint is unavailable")?
+                .1;
+            defaults.push(serde_json::json!({"cable":cable}));
         }
     }
-
-    fn unchanged(current: &str, assigned: &str, previous: &str) -> bool {
-        current.eq_ignore_ascii_case(assigned) && !current.eq_ignore_ascii_case(previous)
-    }
-
-    fn route_dir() -> Result<PathBuf, String> {
-        let root = std::env::var_os("LOCALAPPDATA").ok_or("无法定位应用恢复目录")?;
-        Ok(PathBuf::from(root).join("Lilt").join("routes"))
-    }
-
-    fn journal_path(image: &str) -> Result<PathBuf, String> {
-        let dir = route_dir()?;
-        // A stable filename only. The full path is checked again before replay.
-        let key = image
-            .to_ascii_lowercase()
-            .bytes()
-            .fold(0xcbf29ce484222325u64, |h, b| {
-                (h ^ b as u64).wrapping_mul(0x100000001b3)
-            });
-        Ok(dir.join(format!("{key:016x}.json")))
-    }
-
-    fn lock_journal(path: &Path) -> Result<File, String> {
-        fs::create_dir_all(path.parent().unwrap())
-            .map_err(|e| format!("无法建立恢复目录 ({e})"))?;
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(path.with_extension("lock"))
-            .map_err(|e| format!("无法打开路由锁 ({e})"))?;
-        file.try_lock()
-            .map_err(|_| "其他 zhiyin 实例正在管理此应用的麦克风".to_string())?;
-        Ok(file)
-    }
-
-    struct Snapshot {
-        image: String,
-        assigned: String,
-        previous: [String; 3],
-    }
-
-    fn is_endpoint(id: &str) -> bool {
-        let id = id.to_ascii_lowercase();
-        id.len() <= 2048
-            && id.starts_with(&PREFIX.to_ascii_lowercase())
-            && id.ends_with(SUFFIX)
-            && !id.contains('\0')
-    }
-
-    impl Snapshot {
-        #[cfg(test)]
-        fn save(&self, path: &Path) -> Result<(), String> {
-            let temp = path.with_extension("tmp");
-            let data = serde_json::json!({"image": self.image, "cable": self.assigned, "prior": self.previous});
-            (|| {
-                let mut file = File::create(&temp)?;
-                file.write_all(data.to_string().as_bytes())?;
-                file.sync_all()?;
-                drop(file);
-                fs::rename(&temp, path)
-            })()
-            .map_err(|e| format!("无法保存原麦克风设置，已取消切换 ({e})"))
-        }
-
-        fn load(path: &Path, image: &str) -> Result<Self, String> {
-            const BAD: &str = "无法验证此应用的原麦克风记录，已保留当前设置";
-            let data: serde_json::Value =
-                serde_json::from_slice(&fs::read(path).map_err(|_| BAD)?).map_err(|_| BAD)?;
-            let assigned = data["cable"].as_str().ok_or(BAD)?;
-            let previous: [String; 3] =
-                serde_json::from_value(data["prior"].clone()).map_err(|_| BAD)?;
-            if data["image"].as_str() != Some(image)
-                || !is_endpoint(assigned)
-                || previous.iter().any(|s| !s.is_empty() && !is_endpoint(s))
-            {
-                return Err(BAD.into());
-            }
-            Ok(Self {
-                image: image.into(),
-                assigned: assigned.into(),
-                previous,
-            })
-        }
-
-        fn rollback(&self, policy: &Policy, first: u32, path: &Path) -> Result<(), String> {
-            let pid = policy.audio_pid(first, &self.image)?;
-            let mut failure = None;
-            for (role, before) in ROLES.into_iter().zip(&self.previous) {
-                let result = (|| {
-                    let now = policy.read(pid, role)?;
-                    if unchanged(&now, &self.assigned, before) {
-                        policy.write(pid, role, before)?;
-                        if !policy.read(pid, role)?.eq_ignore_ascii_case(before) {
-                            return Err("未能确认麦克风已恢复，稍后将自动重试".to_string());
-                        }
-                    }
-                    Ok(())
-                })();
-                if let Err(e) = result {
-                    failure = Some(e);
-                }
-            }
-            if let Some(e) = failure {
-                return Err(e);
-            }
-            fs::remove_file(path).map_err(|e| format!("麦克风已恢复，无法清理恢复记录 ({e})"))
-        }
-    }
-
-    /// Retry interrupted restores only when the exact application is back. An
-    /// overlapping live Route holds an OS file lock and is never rolled back here.
-    pub fn recover() -> Result<(), String> {
-        let mut dir = match fs::read_dir(route_dir()?) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(_) => return Err("无法检查麦克风恢复记录".into()),
-        };
-        if !dir
-            .any(|e| e.is_ok_and(|entry| entry.path().extension().is_some_and(|ext| ext == "json")))
-        {
-            return Ok(());
-        }
-        let mut failure = None;
-        for (image, pid) in processes() {
-            let path = journal_path(&image)?;
-            if !path.is_file() {
-                continue;
-            }
-            let Ok(_lock) = lock_journal(&path) else {
-                continue;
-            };
-            if !path.is_file() {
-                continue;
-            }
-            let _apt = Apartment::init()?;
-            let policy = Policy::open()?;
-            // A dormant target has no Windows audio identity yet. Keep its
-            // journal for the next scan without blocking an unrelated game.
-            let Ok(pid) = policy.audio_pid(pid, &image) else {
-                continue;
-            };
-            if let Err(e) = Snapshot::load(&path, &image)?.rollback(&policy, pid, &path) {
-                failure = Some(e);
-            }
-        }
-        failure.map_or(Ok(()), Err)
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-        fn packed(id: &str) -> String {
-            format!("{PREFIX}{id}{SUFFIX}")
-        }
-        #[test]
-        fn only_old_targets_have_legacy_journals() {
-            assert!(legacy_executable("CS2.EXE"));
-            assert!(legacy_executable("discord.exe"));
-            assert!(!legacy_executable("voicerecorder.exe"));
-            assert!(!legacy_executable("cs2.exe.bak"));
-        }
-
-        #[test]
-        fn preserve_external_changes_and_preexisting_routes() {
-            assert!(unchanged("CABLE", "cable", ""));
-            assert!(unchanged("cable", "cable", "prior"));
-            assert!(!unchanged("cable", "cable", "CABLE"));
-            assert!(!unchanged("changed", "cable", "prior"));
-            assert!(!unchanged("", "cable", "prior"));
-        }
-
-        #[test]
-        fn recovery_record_is_exclusive_and_tied_to_the_image() {
-            let root = std::env::temp_dir().join(format!("lilt-route-test-{}", std::process::id()));
-            let path = root.join("test.json");
-            let lock = lock_journal(&path).unwrap();
-            assert!(lock_journal(&path).is_err());
-            let snapshot = Snapshot {
-                image: r"C:\Games\CS2.exe".into(),
-                assigned: packed("cable"),
-                previous: [String::new(), packed("a"), packed("b")],
-            };
-            snapshot.save(&path).unwrap();
-            assert_eq!(
-                Snapshot::load(&path, &snapshot.image).unwrap().previous,
-                snapshot.previous
-            );
-            assert!(Snapshot::load(&path, r"C:\Other\CS2.exe").is_err());
-            fs::write(&path, b"{}").unwrap();
-            assert!(Snapshot::load(&path, &snapshot.image).is_err());
-            drop(lock);
-            drop(lock_journal(&path).unwrap());
-            fs::remove_file(&path).unwrap();
-            fs::remove_file(path.with_extension("lock")).unwrap();
-            fs::remove_dir(root).unwrap();
-        }
-    }
+    Ok(serde_json::json!({"defaults":defaults,"devices":devices}))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn choose_default_without_cable_feedback() {
+        let input = || {
+            vec![
+                ("vb".into(), "CABLE Output (VB-Audio Virtual Cable)".into()),
+                ("usb".into(), "USB mic".into()),
+                ("bt".into(), "Headset".into()),
+            ]
+        };
+        assert_eq!(
+            select_source(input(), &[Some("vb".into()), Some("bt".into())])
+                .unwrap()
+                .0,
+            "bt"
+        );
+        assert_eq!(
+            select_source(input(), &[Some("usb".into()), Some("bt".into())])
+                .unwrap()
+                .0,
+            "usb"
+        );
+        assert!(select_source(input(), &[Some("vb".into())]).is_err());
+        assert!(select_source(input()[..1].to_vec(), &[]).is_err());
+        assert_eq!(select_source(input()[..2].to_vec(), &[]).unwrap().0, "usb");
+    }
     #[test]
     fn recognize_only_the_standard_cable() {
         assert!(cable_name("CABLE Output (VB-Audio Virtual Cable)"));
@@ -716,6 +435,10 @@ mod tests {
 
     #[test]
     fn recorder_and_unlisted_apps_are_visible_without_our_bridge() {
+        assert_eq!(
+            bypass_name(72, 33, Some("steamwebhelper.exe")).as_deref(),
+            Some("Steam")
+        );
         assert_eq!(
             bypass_name(
                 220,

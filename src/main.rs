@@ -1,42 +1,23 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
-#[cfg(feature = "universal")]
-mod adaptive;
 mod audio;
-#[cfg(feature = "universal")]
 mod callout_text;
-#[cfg(feature = "universal")]
+mod catalog;
+mod catalog_voices;
 mod delivery;
-#[cfg(feature = "universal")]
 mod languages;
-#[cfg(feature = "universal")]
 mod pack_fetch;
-#[cfg(feature = "universal")]
 mod packs;
-#[cfg(feature = "universal")]
 mod personal;
-#[cfg(feature = "universal")]
+mod windows_voice;
 use personal::language_voice;
-// The pilot consumes the same events, without linking the virtual cable backend.
-#[cfg_attr(feature = "star-pilot", path = "bridge_events.rs")]
+// Only the VB-CABLE bridge can deliver translated audio to other programs.
+// The archived endpoint and system-routing experiments are not linked.
 mod bridge;
-#[cfg(not(feature = "star-pilot"))]
-mod defaults;
-#[cfg(feature = "star-pilot")]
-mod endpoint;
-#[cfg(test)]
-mod endpoint_lab;
-#[cfg(feature = "star-pilot")]
-mod endpoint_raw;
-#[cfg(test)]
-mod endpoint_test;
-#[cfg(not(feature = "star-pilot"))]
-mod health;
+mod capture;
 #[cfg(feature = "preview")]
 mod preview;
 mod routing;
 mod session;
-#[cfg(not(feature = "star-pilot"))]
-mod setup;
 mod speech;
 mod tray;
 mod voice;
@@ -68,17 +49,23 @@ enum UiEvent {
 }
 
 fn main() {
-    #[cfg(feature = "universal")]
-    if std::env::args().nth(1).as_deref() == Some("--spanish-voice-worker") {
+    if std::env::args().nth(1).as_deref() == Some("--piper-voice-worker") {
         std::process::exit(if language_voice::worker().is_ok() {
             0
         } else {
             2
         });
     }
-    #[cfg(feature = "universal")]
-    if std::env::args().nth(1).as_deref() == Some("--check-languages") {
-        match languages::check() {
+    if let Some(
+        check @ ("--check-languages" | "--check-russian" | "--check-voices" | "--check-catalog"),
+    ) = std::env::args().nth(1).as_deref()
+    {
+        let result = match check {
+            "--check-voices" => languages::check_voices(),
+            "--check-catalog" => Ok(crate::catalog::describe(&crate::windows_voice::installed())),
+            _ => languages::check(check == "--check-russian"),
+        };
+        match result {
             Ok(report) => println!("{report}"),
             Err(reason) => {
                 println!(
@@ -90,45 +77,23 @@ fn main() {
         }
         return;
     }
-    #[cfg(feature = "universal")]
     if std::env::args()
         .nth(1)
         .is_some_and(|cmd| personal::cli(&cmd))
     {
         return;
     }
-    #[cfg(feature = "universal")]
-    if let Some((report, ok)) =
-        endpoint_raw::audit::cli(&std::env::args().skip(1).collect::<Vec<_>>())
-    {
-        println!("{report}");
-        if !ok {
-            std::process::exit(2);
-        }
-        return;
-    }
-    #[cfg(feature = "universal")]
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-inputs")) {
-        endpoint::devices::report();
-        return;
-    }
-    #[cfg(feature = "star-pilot")]
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-star-y360")) {
-        endpoint::check_installation();
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-virtual")) {
+        println!("{}", session::virtual_report());
         return;
     }
     // A mistyped diagnostics command must never fall through to automatic capture.
-    #[cfg(feature = "universal")]
     if std::env::args_os().nth(1).is_some() {
         println!(
             "{}",
             serde_json::json!({"error":"未知检查选项","captureStarted":false})
         );
         std::process::exit(2);
-    }
-    #[cfg(not(feature = "star-pilot"))]
-    if defaults::watchdog_entry() {
-        return;
     }
     if let Err(e) = app() {
         unsafe {
@@ -169,16 +134,7 @@ fn app() -> Result<(), Box<dyn std::error::Error>> {
     let events = EventLoopBuilder::<UiEvent>::with_user_event().build();
     let proxy = events.create_proxy();
     let normal = LogicalSize::new(428., 640.);
-    #[cfg(feature = "star-pilot")]
-    let title = if cfg!(feature = "distribution") {
-        "zhiyin · 语音翻译预览版"
-    } else if cfg!(feature = "universal") {
-        "zhiyin · 实体麦克风测试版"
-    } else {
-        "zhiyin · Star Y360 测试版"
-    };
-    #[cfg(not(feature = "star-pilot"))]
-    let title = "zhiyin · 全局语音翻译";
+    let title = "zhiyin · 虚拟麦克风";
     let mut builder = WindowBuilder::new()
         .with_title(title)
         .with_window_classname(if cfg!(feature = "preview") {

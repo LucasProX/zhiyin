@@ -192,7 +192,7 @@ fn offline_fixture_through_live_mixer() -> ProbeResult<()> {
 // This test is stricter than the app. No external reader OR writer is
 // permitted, and none of the six Windows default roles may use the cable.
 fn private_cable() -> ProbeResult<()> {
-    let report = crate::defaults::report()?;
+    let report = routing::test_inventory()?;
     let defaults = report["defaults"].as_array().ok_or("missing defaults")?;
     if defaults.len() != 6 || defaults.iter().any(|d| d["cable"] != false) {
         return Err("missing default device or VB-CABLE in use as a default".into());

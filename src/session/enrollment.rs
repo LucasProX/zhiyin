@@ -59,7 +59,7 @@ impl Session {
             .as_ref()
             .and_then(|setup| setup.input_id.as_deref())
             .ok_or("录音设备已变化，请重试")?;
-        endpoint_raw::audit::recording_sample(id).map_err(|_| capture_conflict())
+        capture::recording_sample(id).map_err(|_| capture_conflict())
     }
 
     pub(super) fn profile_state(&self, state: &mut Value) {
@@ -79,7 +79,7 @@ impl Session {
         }
     }
     pub(super) fn open_profile(&mut self) {
-        if self.phase != "idle" || self.enrollment.is_some() || self.maintenance.task.is_some() {
+        if self.phase != "idle" || self.enrollment.is_some() {
             return;
         }
         let resume = self.mode;
@@ -100,7 +100,7 @@ impl Session {
     }
 
     fn profile_input(&mut self) -> Option<String> {
-        match crate::endpoint::devices::preview_source() {
+        match routing::microphone() {
             Ok((id, name)) => {
                 self.mic = name;
                 Some(id)
@@ -121,7 +121,7 @@ impl Session {
         self.stop();
         self.last_key = None;
         match resume {
-            Mode::Global => self.activate(false),
+            Mode::Global => self.activate(),
             Mode::Test => self.mode = Mode::Test,
             Mode::Off => {}
         }
@@ -142,10 +142,13 @@ impl Session {
     }
 
     fn play_sample(&mut self, translated: bool) -> Result<(), String> {
+        if translated && !crate::catalog::supports_personal(self.output.pair.to) {
+            return Err("当前语言不支持本人音色".into());
+        }
         if cfg!(feature = "preview") || !self.preview_focus() {
             return Err("请在 zhiyin 窗口内试听".into());
         }
-        endpoint_raw::audit::idle().map_err(|_| capture_conflict())?;
+        capture::idle().map_err(|_| capture_conflict())?;
         let mut sample = match self.enrollment.as_ref().and_then(|a| a.draft.as_ref()) {
             Some(draft) => Sample(draft.0.clone()),
             None => Sample(profile::load()?.ok_or("请先录制样音")?),

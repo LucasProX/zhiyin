@@ -1,28 +1,42 @@
-# zhiyin
+# 知音 zhiyin
 
 **各说各的话，听懂彼此。**
 
-zhiyin（知音）是一款面向 Windows 游戏语音的按键翻译工具。按住侧键说一句，松手后生成译音。语音识别、翻译和合成都在电脑上完成。支持中文、英语、西班牙语两两互译。
+知音是一款 Windows 游戏语音翻译工具。平时队友听到你的原声。按住鼠标侧键说话，松开后，知音把这句话翻译成你选的语言，再通过虚拟麦克风发给队友。识别、翻译和语音合成都在本机完成。
 
-[下载 Windows x64 预览版](https://github.com/LucasProX/zhiyin/releases/tag/v0.2.0-preview.1) · [报告问题](https://github.com/LucasProX/zhiyin/issues) · [非商业使用许可](LICENSE)
+[**下载 Windows x64 安装包**](https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin-1.0.0-windows-x64.msi) · [v1.0.0 发布说明](https://github.com/LucasProX/zhiyin/releases/tag/v1.0.0) · [SHA-256 校验文件](https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin-1.0.0-windows-x64.msi.sha256) · [报告问题](https://github.com/LucasProX/zhiyin/issues)
 
-> **请先确认麦克风支持范围。** 预览版可用于本机试听和设备检测。在游戏中沿用实体麦克风发送译音，需要该录音端已经安装并验证过兼容的音频处理组件（APO）。安装包不含面向新设备的受信任 APO。首次安装到新电脑时，不会自动接管游戏麦克风。
+> **首次使用**　只想听翻译效果，打开「本机试听」即可。要把声音发给 Steam、游戏或通话软件，请另装 [VB-CABLE 标准版](https://vb-audio.com/Cable/)，并在需要翻译的应用里选择 **CABLE Output (VB-Audio Virtual Cable)**。知音不会改变 Windows 默认音频设备。
 
 <p align="center">
-  <img src="assets/zhiyin.png" width="322" alt="zhiyin 主界面，已接入麦克风时可选择翻译方向与音色">
+  <img src="assets/zhiyin-virtual.png" width="296" alt="知音主界面，可选择翻译方向与音色">
   &nbsp;
-  <img src="assets/zhiyin-pack.png" width="322" alt="缺失组件的下载确认界面">
+  <img src="assets/zhiyin-cable.png" width="296" alt="开启翻译后，提示在 Steam 或游戏中选择 CABLE Output">
 </p>
 
-## 开始使用
+## 第一次使用
 
-1. 在 Windows 10/11 x64 上安装 `zhiyin-0.2.0-windows-x64.msi`，从开始菜单打开 **zhiyin**。预览版尚未签名，请从本仓库 Releases 下载并核对 SHA-256。需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) 和 [Microsoft Visual C++ x64 运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。
-2. 选择「说」和「译成」。首次译成中文需下载约 20 MB 的翻译引擎，首次译成西班牙语还需要约 21 MB 的默认语音。已经安装的组件会复用。中文和英语的默认发音需要相应的 Windows 桌面语音。
-3. 先在「本机试听」用内置示例测试，或者按住鼠标侧键 4 说话，松开后听译音。快捷键可换成侧键 5 或 F8。每句最长 15 秒，整句结束后才开始翻译。
-4. 打开「本人音色」后，自然朗读约 8 到 10 秒，试听并确认保存。英语和西班牙语共用这份样音。模型可能读错或漏词，合成后直接使用。合成失败、超时或接近静音时会改用默认音色并显示原因。
-5. 在「偏好设置 → 设备检测与适配」查看设备。已完成适配的录音端在正常共享录音中平时传原声，按住翻译键时拦截本句。RAW、独占、关闭系统音效或未接入的录音程序仍可能收到原声。黄色按钮收进托盘，红色按钮退出。
+1. 在 Windows 10 或 11 x64 上安装知音，从开始菜单打开 **zhiyin**。安装包尚未签名，建议从本仓库的 [Releases](https://github.com/LucasProX/zhiyin/releases) 下载并核对 SHA-256。运行需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) 和 [Visual C++ x64 运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。
+2. 点「说」和「译成」选择语言，按提示下载缺少的组件。先用「本机试听」试一句。
+3. 如果还没有 VB-CABLE，点「开启翻译」后可前往[厂商官网](https://vb-audio.com/Cable/)。下载并解压 Windows 驱动包，以管理员身份运行安装程序，重启后确认系统默认设备仍是常用麦克风和耳机。
+4. 点「开启翻译」。知音会自动连接麦克风和虚拟线。在 Steam、游戏或通话软件的语音设置里，将**输入设备**选为 **CABLE Output (VB-Audio Virtual Cable)**。扬声器或耳机保持原来的选择。
+5. 按住鼠标侧键 4 再说话，松开后发送译音。每句最长 15 秒，也可改用侧键 5 或 F8。黄色按钮收进托盘，红色按钮退出。
 
-中西互译会经英语中转。不同语言、声线和设备的效果会有差异。请先试听再用于实际对话。
+## 常见问题
+
+**对方仍然听到原声怎么办？** 打开知音的「麦克风状态」，查看接收程序正在使用哪个输入。直接使用实体麦克风的程序仍会收到原声。改选 CABLE Output 后，可在该程序内重新开始录音。
+
+**语音消息为什么只有一段静音？** 请先在应用中开始录音，再按住翻译键说话。松开翻译键后，等知音发送完译音再结束录音。游戏如果需要按键发言，可在「语音与发言」中设置游戏发言键，等译音就绪后再按住该键发送。
+
+**关闭知音后为什么没声音？** 关闭翻译或退出知音会停止向虚拟麦克风送音。要继续通话，可以在接收应用中切回原麦克风，或让知音保持开启，不按翻译键。
+
+## 语言和本人音色
+
+可选 **99 种输入语言、43 种输出语言**。支持中文名、当地名称和语言代码搜索。只有支持反向翻译的组合才可交换。输入和输出使用不同的模型，已安装的组件会复用。中文和英语的默认发音需要相应 Windows 桌面语音。日语、希伯来语和马来语输出需要相应 Windows 系统语音。
+
+[在目标语言列表里](assets/zhiyin-languages.png)可筛选「仅看支持本人音色」。英语、西班牙语、法语、德语、意大利语、葡萄牙语和荷兰语可共用一份样音。打开「本人音色」后按提示下载相应模型，自然朗读约 8 到 10 秒，试听并确认保存。合成失败、超时或接近静音时会改用默认音色并显示原因。
+
+俄语、中文等标有「不支持本人音色」的目标直接使用默认发音，跳过本人音色模型。切回支持的语言后，保留之前的开关设置。非英语语言之间的翻译经英语中转。不同语言的识别和翻译质量有差异，可能读错方向、数量或人称。建议用常说的短句试听。
 
 ## 隐私与卸载
 
@@ -42,9 +56,9 @@ pwsh -NoProfile -File .\tools\prepare-languages.ps1
 pwsh -NoProfile -File .\tools\build-distribution.ps1
 ```
 
-安装包输出到 `dist/windows/`。构建会将 MSI 展开到临时目录，复核文件、进行只读设备检查，并用合成样例验证翻译。不会安装驱动或注册应用。仅编译可传入 `-BuildOnly`，此时还需配套的引擎目录才能运行。
+上述命令在 `dist/windows/` 中生成虚拟麦克风版安装包。构建会将 MSI 展开到临时目录，复核文件，进行只读设备检查并用合成样例验证翻译。仅编译可传入 `-BuildOnly`，此时还需配套的引擎目录才能运行。用 `zhiyin.exe --check-virtual` 可只读检查引擎、当前声音来源、虚拟设备和录音程序。
 
-[Windows 打包说明](tools/installer/README.md) · [语言包清单](src/packs.rs) · [音频处理架构](endpoint/universal.md) · [翻译模型](notes/SpanishTranslation.md) · [西班牙语音色](notes/SpanishVoices.md)
+[Windows 打包说明](tools/installer/README.md) · [语言包清单](src/packs.rs) · [虚拟麦克风原理](notes/虚拟麦克风.md) · [实体麦克风方案归档](notes/实体麦克风方案归档.md) · [翻译模型](notes/SpanishTranslation.md) · [西班牙语音色](notes/SpanishVoices.md)
 
 ## 使用许可
 

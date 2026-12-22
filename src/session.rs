@@ -1,16 +1,11 @@
-//! A physical source feeds the local translator. The selected build delivers
-//! its audio to provisioned capture effects or the legacy cable backend.
-#[cfg(feature = "universal")]
-use crate::personal::{Source, Stage};
-#[cfg(not(feature = "universal"))]
-use crate::voice;
-use crate::{audio, bridge::Event, routing, speech, UiEvent};
-#[cfg(not(feature = "star-pilot"))]
-use crate::{bridge::Bridge, defaults, health, setup};
-#[cfg(feature = "star-pilot")]
+//! One physical source, one VB-CABLE writer, no changes to Windows endpoint
+//! policy. Only applications explicitly listening to CABLE Output receive audio.
 use crate::{
-    endpoint::EndpointBridge as Bridge,
-    endpoint_raw::{self, RawCapture},
+    audio,
+    bridge::{Bridge, Event},
+    capture::{self, PreviewCapture},
+    personal::{Source, Stage},
+    routing, speech, UiEvent,
 };
 use serde_json::{json, Value};
 use std::{
@@ -26,37 +21,19 @@ use tao::event_loop::EventLoopProxy;
 use windows::Win32::UI::{
     Input::KeyboardAndMouse::GetAsyncKeyState, WindowsAndMessaging::GetForegroundWindow,
 };
-#[cfg(feature = "universal")]
 mod downloads;
-#[cfg(feature = "universal")]
 mod enrollment;
-#[cfg(feature = "universal")]
 use enrollment::{Enrollment, SavedVoice};
 
 pub enum Command {
-    #[cfg(feature = "universal")]
     PackProgress(u64, u8),
-    #[cfg(feature = "universal")]
     PackDone(u64, Result<(), String>),
-    #[cfg(feature = "universal")]
-    DevicesChanged,
-    #[cfg(feature = "universal")]
-    DeviceProgress(String),
-    #[cfg(feature = "universal")]
-    InventoryReady(u64, crate::adaptive::Inventory),
-    #[cfg(feature = "universal")]
-    DeviceDone(Result<Value, String>),
     Ui(String),
-    #[cfg(feature = "universal")]
     VoiceProgress(u64, Stage),
-    #[cfg(feature = "universal")]
     AuditionStarted(u64),
     Ready(u64, Rendered),
     Done(u64, Result<(), String>),
-    #[cfg(feature = "star-pilot")]
-    TrialOpened(u64, Result<RawCapture, String>),
-    #[cfg(not(feature = "star-pilot"))]
-    Setup(Result<(), String>),
+    TrialOpened(u64, Result<PreviewCapture, String>),
     Exit,
 }
 
@@ -64,14 +41,11 @@ pub(crate) struct Rendered {
     text: String,
     samples: Vec<f32>,
     rate: u32,
-    #[cfg(feature = "universal")]
     source: Source,
 }
 
 struct Live {
     audio: Bridge,
-    #[cfg(not(feature = "star-pilot"))]
-    route: defaults::GlobalRoute,
 }
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Mode {
@@ -85,35 +59,55 @@ enum Phrase {
     Demo,
 }
 
-#[cfg(not(feature = "star-pilot"))]
 #[derive(Default)]
 struct CableSession {
-    available: bool,
+    name: String,
     error: String,
-    recovery: String,
-    installing: bool,
-    recording: Option<audio::Recording>,
-    pressed: bool,
-    pointer: bool,
+    available: bool,
 }
-#[cfg(feature = "star-pilot")]
+impl CableSession {
+    fn scan() -> Self {
+        match routing::cable_label() {
+            Ok(name) => {
+                let error = audio::check_cable_output().err().unwrap_or_default();
+                Self {
+                    name,
+                    available: error.is_empty(),
+                    error,
+                }
+            }
+            Err(reason) => Self {
+                name: "CABLE Output (VB-Audio Virtual Cable)".into(),
+                available: false,
+                error: reason,
+            },
+        }
+    }
+}
+pub(crate) fn virtual_report() -> Value {
+    let cable = CableSession::scan();
+    let apps = routing::capture_apps();
+    let (connected, bypass) = apps.map(|a| (a.connected, a.bypass)).unwrap_or_default();
+    json!({"virtualOnly":true, "captureStarted":false, "defaultsChanged":false,
+        "enginePresent":speech::ready(),"cableAvailable":cable.available,
+        "cableName":cable.name, "cableError":cable.error, "microphone":routing::microphone().ok().map(|d|d.1),
+        "connected":connected,"bypass":bypass, "writerError":routing::check_writer().err(), "version":env!("CARGO_PKG_VERSION")})
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Trigger {
     Button,
     Shortcut,
-    #[cfg(feature = "universal")]
     Enrollment,
 }
-#[cfg(feature = "star-pilot")]
 enum Trial {
     Opening(Trigger),
-    Listening(Trigger, RawCapture),
-    Draining(RawCapture),
+    Listening(Trigger, PreviewCapture),
+    Draining(PreviewCapture),
 }
 
 // The first foreground sample establishes a baseline. A shortcut already
 // held while entering the sheet or switching windows is not a new press.
-#[cfg(feature = "star-pilot")]
 fn key_edge(last: &mut Option<bool>, down: bool) -> Option<bool> {
     last.replace(down)
         .filter(|prev| *prev != down)
@@ -121,29 +115,21 @@ fn key_edge(last: &mut Option<bool>, down: bool) -> Option<bool> {
 }
 
 struct Session {
-    #[cfg(feature = "universal")]
     downloads: downloads::Downloads,
-    #[cfg(feature = "universal")]
     enrollment: Option<Enrollment>,
-    #[cfg(feature = "universal")]
-    maintenance: Maintenance,
-    #[cfg(feature = "universal")]
     output: OutputSettings,
     hwnd: isize,
-    #[cfg(feature = "star-pilot")]
     trial: Option<Trial>,
-    #[cfg(feature = "star-pilot")]
     last_key: Option<bool>,
     proxy: EventLoopProxy<UiEvent>,
     tx: Sender<Command>,
-    #[cfg(not(feature = "star-pilot"))]
     cable: CableSession,
     mode: Mode,
     live: Option<Live>,
     connected: Vec<String>,
     bypass: Vec<String>,
     check_error: String,
-    devices: Value,
+    player: String,
     key: i32,
     engine: bool,
     last_meter: Instant,
@@ -155,8 +141,6 @@ struct Session {
     last_scan: Instant,
     mic: String,
     error: String,
-    #[cfg(feature = "star-pilot")]
-    endpoint_issue: String,
 }
 fn preference() -> Option<std::path::PathBuf> {
     Some(
@@ -187,22 +171,14 @@ pub fn start(
     let to_worker = tx.clone();
     let handle = thread::spawn(move || {
         let mut s = Session {
-            #[cfg(feature = "universal")]
             downloads: downloads::Downloads::new(),
-            #[cfg(feature = "universal")]
             enrollment: None,
-            #[cfg(feature = "universal")]
-            maintenance: Maintenance::default(),
-            #[cfg(feature = "universal")]
             output: OutputSettings::read(),
             proxy,
             tx: to_worker,
-            #[cfg(not(feature = "star-pilot"))]
             cable: CableSession::default(),
             hwnd,
-            #[cfg(feature = "star-pilot")]
             trial: None,
-            #[cfg(feature = "star-pilot")]
             last_key: None,
             mode: Mode::Off,
             live: None,
@@ -211,7 +187,7 @@ pub fn start(
             check_error: String::new(),
             key: configured_key(),
             engine: false,
-            devices: Value::Null,
+            player: String::new(),
             job: 0,
             active: Arc::new(AtomicBool::new(false)),
             phase: "idle",
@@ -221,182 +197,64 @@ pub fn start(
             since: Instant::now(),
             mic: String::new(),
             error: String::new(),
-            #[cfg(feature = "star-pilot")]
-            endpoint_issue: String::new(),
         };
-        #[cfg(not(feature = "star-pilot"))]
-        if !cfg!(feature = "preview") {
-            s.recover();
-            if s.cable.recovery.is_empty() {
-                if let Err(e) = health::finish_install() {
-                    s.error = e;
-                }
-            }
-        }
+        // Starting the app, checking devices and viewing settings never open the mic.
         s.scan();
-        #[cfg(not(feature = "star-pilot"))]
-        let auto_start = s.cable.available && s.cable.recovery.is_empty();
-        #[cfg(feature = "star-pilot")]
-        let auto_start = true;
-        if auto_start && !cfg!(feature = "preview") && s.error.is_empty() {
-            s.activate(false)
-        }
         s.update();
         s.run(rx)
     });
     (tx, handle)
 }
 impl Session {
-    #[cfg(not(feature = "star-pilot"))]
-    fn recover(&mut self) {
-        self.cable.recovery = defaults::recover_global()
-            .and_then(|_| routing::recover())
-            .err()
-            .unwrap_or_default();
-    }
-    #[cfg(feature = "star-pilot")]
     fn scan(&mut self) {
-        // The pilot never changes or restores Windows audio settings and
-        // never tries to repair a virtual cable installation.
         use cpal::traits::{DeviceTrait, HostTrait};
         self.engine = speech::ready();
-        #[cfg(feature = "universal")]
-        {
-            self.mic = crate::endpoint::devices::label();
-        }
-        #[cfg(not(feature = "universal"))]
-        {
-            self.mic = "Star Y360".into();
-        }
-        let player = cpal::default_host()
+        self.mic = routing::microphone().map(|d| d.1).unwrap_or_else(|e| e);
+        self.cable = CableSession::scan();
+        self.player = cpal::default_host()
             .default_output_device()
-            .and_then(|p| p.name().ok())
-            .filter(|n| routing::cable_render_pin(n).is_none())
+            .and_then(|d| d.name().ok())
+            .filter(|name| routing::cable_render_pin(name).is_none())
             .unwrap_or_else(|| "本机播放不可用".into());
-        self.devices = json!({"player":player});
         self.last_scan = Instant::now();
-    }
-    #[cfg(not(feature = "star-pilot"))]
-    fn scan(&mut self) {
-        self.engine = speech::ready();
-        self.devices = defaults::report().unwrap_or_else(|e| json!({"error":e}));
-        if !health::needs_repair(&self.devices)
-            && self.devices["error"].is_null()
-            && !cfg!(feature = "preview")
-        {
-            defaults::remember();
-        }
-        let ports = audio::check_cable_output();
-        self.cable.available = routing::cable_available() && ports.is_ok();
-        self.cable.error = if !self.cable.available && health::cable_present(&self.devices) {
-            ports
-                .err()
-                .unwrap_or_else(|| "虚拟麦克风未就绪，请检查连接或重启电脑".into())
-        } else {
-            String::new()
-        };
-        self.mic = audio::microphone().unwrap_or_else(|e| e);
-        self.last_scan = Instant::now()
     }
     fn emit(&self, v: Value) {
         let _ = self.proxy.send_event(UiEvent::State(v.to_string()));
     }
     fn update(&self) {
-        #[cfg(not(feature = "star-pilot"))]
-        let (repair, player, issue) = (
-            self.mode == Mode::Off && health::needs_repair(&self.devices),
-            health::player(&self.devices),
-            "",
-        );
-        #[cfg(feature = "star-pilot")]
-        let (repair, player, issue) = (
-            false,
-            self.devices["player"].as_str().unwrap_or("本机播放不可用"),
-            self.endpoint_issue.as_str(),
-        );
-        let state = json!({
-            "mode": match self.mode { Mode::Off => "off", Mode::Test => "test", Mode::Global => "global" },
-            "phase": self.phase, "text": self.text, "key": self.key, "engine": self.engine,
-            "pilot": cfg!(feature = "star-pilot"), "endpointIssue": issue,
-            "universal":cfg!(feature = "universal"),
-            "mic": self.mic, "player": player, "error": self.error,
-            "needsRepair": repair, "bypass": self.bypass, "connected": self.connected,
-            "checkError": self.check_error, "audio": if repair {Some(&self.devices)} else {None}
+        let mut state = json!({
+            "mode":match self.mode {Mode::Off=>"off",Mode::Test=>"test",Mode::Global=>"global"},
+            "phase":self.phase, "text":self.text, "key":self.key, "engine":self.engine,
+            "universal":true, "virtualMic":true, "cable":self.cable.available,
+            "cableName":self.cable.name,"portError":self.cable.error, "error":self.error,
+            "mic":self.mic, "player":self.player, "bypass":self.bypass,
+            "connected":self.connected, "checkError":self.check_error
         });
-        #[cfg(not(feature = "star-pilot"))]
-        let state = {
-            let mut state = state;
-            state["recovery"] = json!(self.cable.recovery);
-            state["cable"] = json!(self.cable.available);
-            state["portError"] = json!(self.cable.error);
-            state["installing"] = json!(self.cable.installing);
-            state
-        };
-        #[cfg(feature = "star-pilot")]
-        let state = {
-            let mut state = state;
-            #[cfg(not(feature = "universal"))]
-            {
-                state["inputCount"] = json!(self.live.as_ref().map_or(0, |l| l.audio.ids().len()));
-            }
-            #[cfg(feature = "universal")]
-            {
-                let (count, waiting, revision) = self
-                    .live
-                    .as_ref()
-                    .map(|l| l.audio.input_state())
-                    .unwrap_or_default();
-                state["inputCount"] = json!(count);
-                state["waitingCount"] = json!(waiting);
-                state["inputRevision"] = json!(revision);
-                state["inputMuted"] = json!(self
-                    .live
-                    .as_ref()
-                    .is_some_and(|l| l.audio.source_muted.get()));
-                state["pairedOutputFailed"] = json!(self
-                    .live
-                    .as_ref()
-                    .is_some_and(|l| l.audio.phone_output() == 2));
-                state["personalReady"] = json!(self.output.available);
-                self.downloads.describe(&mut state, self.output.pair.to);
-                state["from"] = json!(self.output.pair.from);
-                state["to"] = json!(self.output.pair.to);
-                state["personal"] = json!(self.output.personal);
-                self.profile_state(&mut state);
-                state["gameTerms"] = json!(self.output.terms);
-                state["termsReady"] = json!(self.output.terms_available);
-                state["outputError"] = json!(self.output.message);
-                state["voice"] = self.output.stage.report(self.output.demo);
-                state["pttKey"] = json!(crate::delivery::label(self.output.ptt));
-                state["deviceBusy"] = json!(self.maintenance.task.is_some());
-                state["deviceMessage"] = json!(self.maintenance.message);
-                state["reconnecting"] = json!(self.maintenance.reconnect.waiting);
-                state["retryPaused"] = json!(self.maintenance.reconnect.exhausted());
-            }
-            state
-        };
+        state["personalReady"] = json!(self.output.available);
+        self.downloads.describe(&mut state, self.output.pair.to);
+        state["from"] = json!(self.output.pair.from);
+        state["to"] = json!(self.output.pair.to);
+        state["personal"] =
+            json!(self.output.personal && crate::catalog::supports_personal(self.output.pair.to));
+        self.profile_state(&mut state);
+        state["gameTerms"] = json!(self.output.terms);
+        state["termsReady"] = json!(self.output.terms_available);
+        state["outputError"] = json!(self.output.message);
+        state["voice"] = self.output.stage.report(self.output.demo);
+        state["pttKey"] = json!(crate::delivery::label(self.output.ptt));
         self.emit(state);
     }
     // Invalidate pending translation without touching the audio gate. Pressed
     // arrives after the input callback already started capturing the NEW clip.
     fn invalidate(&mut self) {
-        #[cfg(feature = "universal")]
-        {
-            self.output.waiting = None;
-            self.output.gate = None;
-            self.output.clear_voice();
-            self.output.callout = None;
-            self.output.renderer = None;
-        }
+        self.output.waiting = None;
+        self.output.gate = None;
+        self.output.clear_voice();
+        self.output.callout = None;
+        self.output.renderer = None;
         self.active.store(false, Release);
         self.job = self.job.wrapping_add(1);
-        #[cfg(feature = "star-pilot")]
         drop(self.trial.take());
-        #[cfg(not(feature = "star-pilot"))]
-        {
-            self.cable.recording = None;
-            self.cable.pointer = false;
-        }
         self.phase = "idle";
         self.text.clear();
         self.error.clear();
@@ -409,16 +267,7 @@ impl Session {
     }
     fn stop(&mut self) {
         self.cancel();
-        #[cfg(feature = "star-pilot")]
         drop(self.live.take());
-        #[cfg(not(feature = "star-pilot"))]
-        if let Some(mut live) = self.live.take() {
-            // Stop emitting audio before giving back the three Windows roles.
-            drop(live.audio);
-            if let Err(e) = live.route.restore() {
-                self.cable.recovery = e;
-            }
-        }
         self.bypass.clear();
         self.connected.clear();
         self.check_error.clear();
@@ -426,39 +275,20 @@ impl Session {
         self.scan();
     }
     fn failed(&mut self, e: String) {
-        #[cfg(feature = "universal")]
-        if self.mode == Mode::Global && !cfg!(feature = "preview") {
-            self.maintenance.reconnect.lost();
-        }
-        #[cfg(feature = "star-pilot")]
-        if self.mode == Mode::Global {
-            self.endpoint_issue = e.clone();
-        }
         self.stop();
         self.error = e;
         self.update();
     }
     fn monitor(&mut self) {
-        let Some(live) = &self.live else { return };
+        if self.live.is_none() {
+            return;
+        }
         self.last_scan = Instant::now();
-        #[cfg(not(feature = "star-pilot"))]
-        if let Err(e) = live.route.check().and_then(|_| routing::check_writer()) {
+        if let Err(e) = routing::check_writer() {
             self.failed(e);
             return;
         }
-        #[cfg(feature = "universal")]
-        match live.audio.check_inputs() {
-            Ok(true) => self.update(),
-            Ok(false) => {}
-            Err(e) => {
-                self.failed(e);
-                return;
-            }
-        }
-        #[cfg(not(feature = "star-pilot"))]
         let apps = routing::capture_apps();
-        #[cfg(feature = "star-pilot")]
-        let apps = routing::endpoint_apps(&live.audio.ids());
         let (names, connected, error) = match apps {
             Ok(n) => (n.bypass, n.connected, String::new()),
             Err(e) => (vec![], vec![], e),
@@ -470,114 +300,72 @@ impl Session {
             self.update();
         }
     }
-    #[cfg(feature = "star-pilot")]
-    fn activate(&mut self, _interactive: bool) {
-        self.cancel();
-        self.scan();
-        self.endpoint_issue.clear();
-        let attempt = if cfg!(feature = "preview") {
-            Err("界面预览不连接实体麦克风".into())
-        } else if !self.engine {
-            Err("离线模型缺失，请重新解压完整应用".into())
-        } else {
-            Bridge::start(self.key)
-        };
-        match attempt {
-            Ok(audio) => {
-                #[cfg(feature = "universal")]
-                self.maintenance.reconnect.reset();
-                self.mic = audio.source();
-                self.live = Some(Live { audio });
-                self.mode = Mode::Global;
-                self.monitor();
-            }
-            Err(e) => {
-                self.endpoint_issue = e.clone();
-                self.error = e;
-            }
-        }
-    }
-    #[cfg(not(feature = "star-pilot"))]
     fn attach(&mut self) -> Result<(), String> {
         if cfg!(feature = "preview") {
-            return Err("界面预览不接管麦克风".into());
+            return Err("界面预览不会打开麦克风".into());
         }
+        if !self.cable.available {
+            return Err(self.cable.error.clone());
+        }
+        if !self.engine {
+            return Err("离线翻译引擎不完整，请修复安装".into());
+        }
+        let (_, mic) = routing::microphone()?;
         routing::check_writer()?;
-        let plan = defaults::prepare_global()?;
-        let mic = plan.mic_name.clone();
-        // Resolve and open the physical microphone *before* changing the
-        // input. Opening the default after that point would feed back.
         let audio = Bridge::start(&mic, self.key)?;
-        let mut route = plan.activate()?;
-        if let Err(e) = route.check() {
-            route.restore()?;
-            return Err(e);
-        }
         self.mic = mic;
-        self.live = Some(Live { audio, route });
+        self.live = Some(Live { audio });
         self.mode = Mode::Global;
         self.monitor();
         Ok(())
     }
-    #[cfg(not(feature = "star-pilot"))]
-    fn activate(&mut self, interactive: bool) {
+    fn activate(&mut self) {
+        if self.mode != Mode::Off {
+            return;
+        }
         self.cancel();
-        if !self.cable.recovery.is_empty() {
-            self.recover()
-        }
         self.scan();
-        if !self.cable.recovery.is_empty() {
-            return;
-        }
-        if let Some(msg) = self.devices["error"].as_str() {
-            self.error = msg.into();
-            return;
-        }
-        if !self.engine {
-            self.error = "离线模型缺失，请重新解压完整应用".into();
-            return;
-        }
-        if !self.cable.error.is_empty() {
-            self.error = self.cable.error.clone();
-            return;
-        }
-        if !self.cable.available {
-            if interactive {
-                self.emit(json!({"show":"setup"}))
-            }
-            return;
-        }
-        let output_is_line = self.devices["defaults"].as_array().is_some_and(|r| {
-            r.iter()
-                .any(|x| x["flow"] == "output" && x["cable"] == true)
-        });
-        if output_is_line {
-            self.error = "扬声器指向虚拟线，请先恢复播放设备".into();
-        } else if let Err(e) = self.attach() {
+        if let Err(e) = self.attach() {
             self.error = e;
         }
-        if self.live.is_none() && interactive && health::needs_repair(&self.devices) {
-            self.update();
-            self.emit(json!({"show":"repair"}));
+    }
+    fn cable_website(&mut self) {
+        if cfg!(feature = "preview") {
+            return;
+        }
+        use windows::{
+            core::{w, PCWSTR},
+            Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        };
+        // Open only the official fixed link, only after a user click.
+        let result = unsafe {
+            ShellExecuteW(
+                None,
+                w!("open"),
+                w!("https://vb-audio.com/Cable/"),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if result.0 as isize <= 32 {
+            self.error = "请在浏览器中访问 vb-audio.com/Cable/".into();
         }
     }
     fn preview_focus(&self) -> bool {
         unsafe { GetForegroundWindow().0 as isize == self.hwnd }
     }
 
-    #[cfg(feature = "star-pilot")]
     fn trial_error(&mut self, reason: impl Into<String>) {
         self.invalidate();
         self.error = reason.into();
         self.update();
     }
 
-    #[cfg(feature = "star-pilot")]
     fn trial_blur(&mut self) {
         self.last_key = None;
         if self.mode == Mode::Test && self.phase != "idle" {
             self.invalidate();
-            #[cfg(feature = "universal")]
             if self.enrollment.is_some() {
                 self.error = "切换窗口后已停止录制或试听".into();
             }
@@ -585,7 +373,6 @@ impl Session {
         }
     }
 
-    #[cfg(feature = "star-pilot")]
     fn begin_trial(&mut self, trigger: Trigger) {
         if self.mode != Mode::Test || self.phase != "idle" || !self.preview_focus() {
             return;
@@ -604,10 +391,9 @@ impl Session {
         self.update();
 
         // Opening WASAPI can take several seconds. Keep the session responsive
-        // to key-up, window blur and cancellation. The RAW worker discards
+        // to key-up, window blur and cancellation. The capture worker discards
         // packets until this session explicitly arms it after a second check.
         let (tx, job, active, hwnd) = (self.tx.clone(), self.job, self.active.clone(), self.hwnd);
-        #[cfg(feature = "universal")]
         let shown_input = self
             .enrollment
             .as_ref()
@@ -615,31 +401,25 @@ impl Session {
         let opening = thread::Builder::new()
             .name("Lilt preview".into())
             .spawn(move || {
-                #[cfg(feature = "universal")]
                 let source = if trigger == Trigger::Enrollment {
-                    endpoint_raw::audit::idle()
+                    capture::idle()
                         .map_err(|_| enrollment::capture_conflict())
                         .and_then(|_| {
                             shown_input.ok_or_else(|| "录音设备已变化，请重试".to_owned())
                         })
                 } else {
-                    crate::endpoint::devices::preview_id()
+                    routing::microphone().map(|(id, _)| id)
                 };
-                #[cfg(not(feature = "universal"))]
-                let source = endpoint_raw::source_id();
                 let result = source.and_then(|id| {
                     if !active.load(Acquire) || unsafe { GetForegroundWindow().0 as isize } != hwnd
                     {
                         return Err("试听已取消".into());
                     }
-                    #[cfg(feature = "universal")]
-                    return if trigger == Trigger::Enrollment {
-                        RawCapture::enroll(&id)
+                    if trigger == Trigger::Enrollment {
+                        PreviewCapture::enroll(&id)
                     } else {
-                        RawCapture::preview(&id)
-                    };
-                    #[cfg(not(feature = "universal"))]
-                    RawCapture::start(&id)
+                        PreviewCapture::preview(&id)
+                    }
                 });
                 if active.load(Acquire) {
                     let _ = tx.send(Command::TrialOpened(job, result));
@@ -650,8 +430,7 @@ impl Session {
         }
     }
 
-    #[cfg(feature = "star-pilot")]
-    fn trial_opened(&mut self, job: u64, result: Result<RawCapture, String>) {
+    fn trial_opened(&mut self, job: u64, result: Result<PreviewCapture, String>) {
         if self.mode != Mode::Test || job != self.job || !self.active.load(Acquire) {
             return;
         }
@@ -667,7 +446,6 @@ impl Session {
         }
         match result {
             Ok(raw) => {
-                #[cfg(feature = "universal")]
                 if trigger == Trigger::Enrollment {
                     if let Err(reason) = self.check_sample_stream() {
                         return self.trial_error(reason);
@@ -676,7 +454,6 @@ impl Session {
                 }
                 raw.set_held(true);
                 self.trial = Some(Trial::Listening(trigger, raw));
-                #[cfg(feature = "universal")]
                 if self.enrollment.is_none() {
                     self.output.prime();
                 }
@@ -688,7 +465,6 @@ impl Session {
         }
     }
 
-    #[cfg(feature = "star-pilot")]
     fn end_trial(&mut self, trigger: Trigger) {
         if self.mode != Mode::Test || !self.preview_focus() {
             return self.trial_blur();
@@ -699,7 +475,6 @@ impl Session {
             }
             Some(Trial::Listening(owner, raw)) if owner == trigger => {
                 raw.set_held(false);
-                #[cfg(feature = "universal")]
                 if trigger == Trigger::Enrollment {
                     if let Err(reason) = self.check_sample_stream() {
                         return self.trial_error(reason);
@@ -714,7 +489,6 @@ impl Session {
         }
     }
 
-    #[cfg(feature = "star-pilot")]
     fn tick_trial(&mut self) {
         if !self.preview_focus() {
             return self.trial_blur();
@@ -722,10 +496,7 @@ impl Session {
         if cfg!(feature = "preview") {
             return;
         }
-        #[cfg(feature = "universal")]
         let enrolling = self.enrollment.is_some();
-        #[cfg(not(feature = "universal"))]
-        let enrolling = false;
         if !enrolling {
             let down = self.key_down();
             match key_edge(&mut self.last_key, down) {
@@ -747,7 +518,6 @@ impl Session {
                 return;
             }
             Trial::Listening(_, raw) => {
-                #[cfg(feature = "universal")]
                 if enrolling {
                     if elapsed >= Duration::from_secs(10) {
                         return self.end_trial(Trigger::Enrollment);
@@ -760,7 +530,7 @@ impl Session {
                     }
                 }
                 if elapsed >= Duration::from_secs(15) {
-                    return self.trial_error(endpoint_raw::TOO_LONG);
+                    return self.trial_error(capture::TOO_LONG);
                 }
                 raw.poll()
             }
@@ -778,7 +548,6 @@ impl Session {
                 return self.trial_blur();
             }
             match result {
-                #[cfg(feature = "universal")]
                 Ok(data) if enrolling && self.phase == "finishing" => self.finish_sample(data),
                 Ok(data) if self.phase == "finishing" => self.process(Phrase::Captured(data)),
                 Ok(_) => self.trial_error("录音提前结束，请重试"),
@@ -786,40 +555,9 @@ impl Session {
             }
         }
     }
-    #[cfg(not(feature = "star-pilot"))]
-    fn begin(&mut self) {
-        if self.mode != Mode::Test || !self.preview_focus() || self.cable.recording.is_some() {
-            return;
-        }
-        self.invalidate();
-        match audio::Recording::begin() {
-            Ok(rec) => {
-                self.cable.recording = Some(rec);
-                self.phase = "listening";
-                self.since = Instant::now();
-            }
-            Err(e) => self.error = e,
-        }
-        self.update();
-    }
-    #[cfg(not(feature = "star-pilot"))]
-    fn end(&mut self) {
-        if let Some(rec) = self.cable.recording.take() {
-            match rec.finish() {
-                Ok(v) => self.process(Phrase::Captured(v)),
-                Err(e) => {
-                    self.invalidate();
-                    self.error = e;
-                    self.update();
-                }
-            }
-        }
-    }
     fn process(&mut self, input: Phrase) {
-        #[cfg(feature = "universal")]
         let (callout, prepared) = (self.output.callout.take(), self.output.renderer.take());
         self.invalidate();
-        #[cfg(feature = "universal")]
         {
             self.output.demo = matches!(input, Phrase::Demo);
         }
@@ -827,12 +565,9 @@ impl Session {
         self.active = Arc::new(AtomicBool::new(true));
         self.update();
         let (tx, id, token) = (self.tx.clone(), self.job, self.active.clone());
-        #[cfg(feature = "universal")]
         let pair = self.output.pair;
-        #[cfg(feature = "universal")]
         let personal = self.output.use_personal();
         thread::spawn(move || {
-            #[cfg(feature = "universal")]
             let renderer = if personal {
                 Some(
                     prepared
@@ -845,29 +580,19 @@ impl Session {
             // Keep native synthesis and all inference off the session and capture threads.
             let samples = match input {
                 Phrase::Captured(data) => Ok(data),
-                #[cfg(feature = "universal")]
                 Phrase::Demo => pair.demo(|| token.load(Acquire)),
-                #[cfg(not(feature = "universal"))]
-                Phrase::Demo => audio::demo(),
             };
             let out = samples.and_then(|mut data| {
-                #[cfg(feature = "universal")]
                 let short =
                     callout.and_then(|worker| worker.translate(&data, || token.load(Acquire)));
-                #[cfg(not(feature = "universal"))]
-                let short: Option<String> = None;
                 let translated = match short {
                     Some(text) => Ok(text),
-                    #[cfg(feature = "universal")]
                     None => pair.translate(&data, || token.load(Acquire)),
-                    #[cfg(not(feature = "universal"))]
-                    None => speech::translate_while(&data, || token.load(Acquire)),
                 };
                 let result = translated.and_then(|text| {
                     if !token.load(Acquire) {
                         return Err(String::new());
                     }
-                    #[cfg(feature = "universal")]
                     let (samples, rate, source) = {
                         let report = |stage| {
                             let _ = tx.send(Command::VoiceProgress(id, stage));
@@ -889,15 +614,12 @@ impl Session {
                             (samples, rate, Source::System)
                         }
                     };
-                    #[cfg(not(feature = "universal"))]
-                    let (samples, rate) = voice::synthesize(&text)?;
                     Ok(Command::Ready(
                         id,
                         Rendered {
                             text,
                             samples,
                             rate,
-                            #[cfg(feature = "universal")]
                             source,
                         },
                     ))
@@ -910,41 +632,19 @@ impl Session {
     }
 
     fn can_start(&self) -> bool {
-        #[cfg(feature = "universal")]
-        if self.maintenance.task.is_some() {
-            return false;
-        }
-        #[cfg(not(feature = "star-pilot"))]
-        if self.cable.installing {
-            return false;
-        }
         self.mode == Mode::Off
     }
 
     fn ui(&mut self, cmd: &str) {
-        #[cfg(feature = "universal")]
         if self.pack_command(cmd) {
             self.update();
             return;
         }
-        #[cfg(feature = "universal")]
-        if self.maintenance.task.is_some() {
-            if matches!(cmd, "cancel-device" | "stop") {
-                if let Some(task) = &self.maintenance.task {
-                    task.stop.store(true, Release);
-                }
-                self.maintenance.message = "正在安全结束检测…".into();
-            }
-            self.update();
-            return;
-        }
-        #[cfg(feature = "universal")]
         if self.enrollment.is_some() {
             self.profile_action(cmd);
             return;
         }
         match cmd {
-            #[cfg(feature = "universal")]
             value if value.starts_with("languages:") && self.phase == "idle" => {
                 if let Some(pair) = value["languages:".len()..]
                     .split_once(':')
@@ -953,18 +653,14 @@ impl Session {
                     self.select_language(pair);
                 }
             }
-            #[cfg(feature = "universal")]
             "profile:open" if self.phase == "idle" => {
                 self.open_profile();
                 return;
             }
-            #[cfg(feature = "universal")]
-            "device-inspect" => {
-                self.inspect_devices();
-                return;
-            }
-            #[cfg(feature = "universal")]
             "voice:system" | "voice:personal" if self.phase == "idle" => {
+                if !crate::catalog::supports_personal(self.output.pair.to) {
+                    return;
+                }
                 let requested = cmd == "voice:personal";
                 self.output.refresh_model();
                 #[cfg(not(feature = "preview"))]
@@ -981,14 +677,12 @@ impl Session {
                     self.output.save();
                 }
             }
-            #[cfg(feature = "universal")]
             value if value.starts_with("ptt:") && self.phase == "idle" => {
                 if let Some(key) = crate::delivery::key(&value[4..]) {
                     self.output.ptt = key;
                     self.output.save();
                 }
             }
-            #[cfg(feature = "universal")]
             "terms:on" | "terms:off" if self.phase == "idle" => {
                 self.output.terms_available = crate::personal::callouts::available();
                 if cmd == "terms:on" && !self.output.terms_available {
@@ -998,148 +692,42 @@ impl Session {
                     self.output.save();
                 }
             }
-            #[cfg(feature = "universal")]
-            "device-verify" => self.device_task(crate::adaptive::Action::Verify),
-            #[cfg(feature = "universal")]
-            "device-attach" => self.device_task(crate::adaptive::Action::Attach),
-            #[cfg(feature = "universal")]
-            "device-detach" => self.device_task(crate::adaptive::Action::Detach),
+            "cable:website" => self.cable_website(),
             "sync" => {
-                #[cfg(feature = "universal")]
                 self.refresh_packs();
                 if self.can_start() {
-                    self.scan()
-                }
-            }
-            #[cfg(feature = "universal")]
-            "inspect-inputs" => {
-                if self.mode == Mode::Global {
+                    let pending = !self.cable.available;
+                    self.scan();
+                    if pending && self.cable.available {
+                        self.error.clear();
+                    }
+                } else if self.live.is_some() {
                     self.monitor();
                 }
-                #[cfg(feature = "preview")]
-                let data = crate::preview::inputs();
-                #[cfg(not(feature = "preview"))]
-                let data = crate::endpoint::devices::overview_with_output(
-                    &self
-                        .live
-                        .as_ref()
-                        .map(|l| l.audio.ids())
-                        .unwrap_or_default(),
-                    self.live.as_ref().map_or(0, |l| l.audio.phone_output()),
-                );
-                self.emit(json!({"inventory":data}));
-                return;
             }
-            "enable" if self.can_start() => {
-                #[cfg(feature = "universal")]
-                self.maintenance.reconnect.reset();
-                self.activate(true);
-                #[cfg(feature = "universal")]
-                if self.live.is_none() {
-                    self.update();
-                    self.emit(json!({"show":"devices"}));
-                    return;
-                }
-            }
-            #[cfg(not(feature = "star-pilot"))]
-            line if line.starts_with("repair:")
-                && self.mode == Mode::Off
-                && !self.cable.installing
-                && health::needs_repair(&self.devices) =>
-            {
-                self.error.clear();
-                match health::manual(&line[7..]) {
-                    Ok(_) => {
-                        self.scan();
-                        if health::needs_repair(&self.devices) {
-                            self.error = "仍有默认设备指向虚拟线，请检查物理设备是否已连接".into();
-                        } else {
-                            defaults::remember();
-                            self.emit(json!({"repaired":true}));
-                            self.activate(true);
-                        }
-                    }
-                    Err(e) => {
-                        self.scan();
-                        self.error = e;
-                    }
-                }
-            }
+            "enable" if self.can_start() => self.activate(),
             "trial" if self.can_start() => {
-                #[cfg(feature = "universal")]
-                self.maintenance.reconnect.reset();
                 self.cancel();
                 self.mode = Mode::Test;
-                #[cfg(feature = "star-pilot")]
-                {
-                    self.last_key = None;
-                }
-                #[cfg(not(feature = "star-pilot"))]
-                {
-                    self.cable.pressed = self.key_down();
-                }
+                self.last_key = None;
             }
-            "stop" => {
-                #[cfg(feature = "universal")]
-                self.maintenance.reconnect.reset();
-                self.stop()
-            }
+            "stop" => self.stop(),
             "cancel" => self.cancel(),
-            #[cfg(feature = "star-pilot")]
             "preview-blur" if self.mode == Mode::Test => self.trial_blur(),
-            #[cfg(feature = "star-pilot")]
             "press" if self.mode == Mode::Test => self.begin_trial(Trigger::Button),
-            #[cfg(feature = "star-pilot")]
             "release" if self.mode == Mode::Test => self.end_trial(Trigger::Button),
-            #[cfg(not(feature = "star-pilot"))]
-            "press" if self.mode == Mode::Test => {
-                self.begin();
-                self.cable.pointer = self.cable.recording.is_some();
-            }
-            #[cfg(not(feature = "star-pilot"))]
-            "release" if self.cable.pointer => {
-                self.cable.pointer = false;
-                self.end()
-            }
-            "demo" if self.mode == Mode::Test && self.phase == "idle" => self.process(Phrase::Demo),
-            #[cfg(not(feature = "star-pilot"))]
-            "install"
-                if !self.cable.installing && self.mode == Mode::Off && !self.cable.available =>
-            {
-                if let Err(e) = health::start_install() {
-                    self.error = e;
-                    self.scan();
+            "demo" if self.mode == Mode::Test && self.phase == "idle" => {
+                if self.request_demo_voice() {
                     self.update();
                     return;
                 }
-                self.cable.installing = true;
-                self.error.clear();
-                let tx = self.tx.clone();
-                thread::spawn(move || {
-                    let result = setup::prepare_cable();
-                    if result.is_ok() {
-                        thread::sleep(Duration::from_millis(800))
-                    }
-                    let restored = health::finish_install();
-                    if result.is_err() {
-                        health::forget_install();
-                    }
-                    let _ = tx.send(Command::Setup(result.and(restored.map(|_| ()))));
-                });
+                self.process(Phrase::Demo)
             }
-
             "key:5" | "key:6" | "key:119" if self.phase == "idle" => {
                 self.key = cmd[4..].parse().unwrap_or(5);
-                #[cfg(feature = "star-pilot")]
-                {
-                    self.last_key = None;
-                }
+                self.last_key = None;
                 if let Some(live) = &self.live {
                     live.audio.set_key(self.key)
-                }
-                #[cfg(not(feature = "star-pilot"))]
-                {
-                    self.cable.pressed = self.key_down();
                 }
                 if let Some(p) = preference() {
                     let _ = std::fs::create_dir_all(p.parent().unwrap());
@@ -1163,26 +751,8 @@ impl Session {
     fn events(&mut self) {
         while let Some(e) = self.live.as_ref().and_then(|l| l.audio.poll()) {
             match e {
-                #[cfg(feature = "universal")]
-                Event::InputsChanged => {
-                    let interrupted = self.phase != "idle";
-                    // A recorder closing after playback must not erase the result
-                    // before the user can see which voice was used.
-                    if interrupted || !matches!(self.output.stage, Stage::Ready(_)) {
-                        self.invalidate();
-                    }
-                    if interrupted {
-                        self.error = "录音应用已切换，本句已取消，请重新按住说话".into();
-                    }
-                    if let Some(l) = &self.live {
-                        self.mic = l.audio.source();
-                    }
-                    self.last_scan = Instant::now() - Duration::from_secs(1);
-                    self.update();
-                }
                 Event::Pressed => {
                     self.invalidate();
-                    #[cfg(feature = "universal")]
                     {
                         self.output.origin = unsafe { GetForegroundWindow().0 as isize };
                         self.output.prime();
@@ -1192,34 +762,16 @@ impl Session {
                     self.update();
                 }
                 Event::Released(data) => self.process(Phrase::Captured(data)),
-                #[cfg(feature = "star-pilot")]
-                Event::PlaybackStarted => {
-                    self.phase = "speaking";
-                    self.update();
-                }
-                #[cfg(feature = "star-pilot")]
-                Event::PlaybackSkipped => {
-                    self.invalidate();
-                    self.error = "本句已过期，未发送".into();
-                    self.update();
-                }
                 Event::Finished => {
                     if self.phase == "speaking"
                         && self.live.as_ref().is_some_and(|l| !l.audio.is_playing())
                     {
-                        #[cfg(feature = "universal")]
                         {
                             self.output.gate = None;
                         }
                         self.phase = "idle";
                         self.update();
                     }
-                }
-                #[cfg(feature = "star-pilot")]
-                Event::Rejected(message) => {
-                    self.invalidate();
-                    self.error = message;
-                    self.update();
                 }
                 Event::Limit => {
                     self.invalidate();
@@ -1235,64 +787,18 @@ impl Session {
     }
     fn tick(&mut self) {
         match self.mode {
-            Mode::Off => {
-                #[cfg(feature = "universal")]
-                self.try_reconnect();
-                #[cfg(not(feature = "star-pilot"))]
-                if self.last_scan.elapsed() >= Duration::from_secs(3) {
-                    self.last_scan = Instant::now();
-                    let prior = self.cable.recovery.clone();
-                    if !self.cable.installing && !cfg!(feature = "preview") {
-                        self.recover()
-                    }
-                    if prior != self.cable.recovery {
-                        self.update()
-                    }
-                }
-                return;
-            }
+            Mode::Off => return,
             Mode::Global => {
                 self.events();
-                #[cfg(feature = "universal")]
                 self.ptt_tick();
                 if self.last_scan.elapsed() >= Duration::from_millis(850) {
                     self.monitor()
                 }
             }
-            #[cfg(feature = "star-pilot")]
             Mode::Test => self.tick_trial(),
-            #[cfg(not(feature = "star-pilot"))]
-            Mode::Test => {
-                if self.cable.recording.is_some() && !self.preview_focus() {
-                    self.cancel();
-                    self.update()
-                }
-                let down = self.key_down();
-                if down && !self.cable.pressed && !self.cable.pointer {
-                    self.begin()
-                }
-                if !down && self.cable.pressed && !self.cable.pointer {
-                    self.end()
-                }
-                self.cable.pressed = down;
-                if let Some(rec) = &self.cable.recording {
-                    if rec.failed() {
-                        self.failed("麦克风连接中断".into());
-                        return;
-                    }
-                    if rec.since.elapsed().as_secs() >= audio::LIMIT as u64 {
-                        self.cancel();
-                        self.error = "单次最长 15 秒，请分成短句".into();
-                        self.update()
-                    }
-                }
-            }
         }
         if self.phase == "listening" && self.last_meter.elapsed() >= Duration::from_millis(45) {
             let level = self.live.as_ref().map(|l| l.audio.level());
-            #[cfg(not(feature = "star-pilot"))]
-            let level = level.or_else(|| self.cable.recording.as_ref().map(|rec| rec.level()));
-            #[cfg(feature = "star-pilot")]
             let level = level.or_else(|| match self.trial.as_ref() {
                 Some(Trial::Listening(_, raw)) => Some(raw.level()),
                 _ => None,
@@ -1315,7 +821,6 @@ impl Session {
         if !self.current_job(id) {
             return;
         }
-        #[cfg(feature = "universal")]
         {
             self.output.stage = Stage::Ready(clip.source);
         }
@@ -1326,13 +831,7 @@ impl Session {
             ..
         } = clip;
         if let Some(live) = &self.live {
-            #[cfg(not(feature = "star-pilot"))]
-            if let Err(e) = live.route.check().and_then(|_| routing::check_writer()) {
-                self.failed(e);
-                return;
-            }
-            #[cfg(feature = "universal")]
-            if let Err(e) = live.audio.check_inputs() {
+            if let Err(e) = routing::check_writer() {
                 self.failed(e);
                 return;
             }
@@ -1342,16 +841,7 @@ impl Session {
                 self.update();
                 return;
             }
-            // Enqueuing a command does not mean the endpoint accepted it. Keep
-            // the current phase until a matching playback acknowledgement.
-            #[cfg(feature = "star-pilot")]
-            {
-                self.text = text;
-                self.update();
-                return;
-            }
         } else if self.mode == Mode::Test {
-            #[cfg(feature = "star-pilot")]
             if !self.preview_focus() {
                 return self.trial_blur();
             }
@@ -1370,90 +860,26 @@ impl Session {
         self.update();
     }
     fn run(&mut self, rx: Receiver<Command>) {
-        #[cfg(feature = "universal")]
-        let watcher = if cfg!(feature = "preview") {
-            None
-        } else {
-            crate::endpoint::notify::Watch::start(self.tx.clone())
-        };
-        #[cfg(feature = "universal")]
-        let mut last_change = Instant::now() - Duration::from_secs(1);
         loop {
-            #[cfg(feature = "universal")]
-            let reconnecting = self.maintenance.reconnect.waiting;
-            #[cfg(not(feature = "universal"))]
-            let reconnecting = false;
-            let timeout = if self.mode == Mode::Off && reconnecting {
-                Duration::from_millis(450)
-            } else if self.mode == Mode::Off {
+            let timeout = if self.mode == Mode::Off {
                 Duration::from_secs(3)
             } else {
                 Duration::from_millis(14)
             };
             match rx.recv_timeout(timeout) {
                 Ok(Command::Exit) | Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    #[cfg(feature = "universal")]
                     self.downloads.cancel();
-                    #[cfg(feature = "universal")]
-                    if let Some(task) = self.maintenance.task.take() {
-                        task.close();
-                    }
                     self.stop();
                     break;
                 }
                 Ok(Command::Ui(cmd)) => self.ui(&cmd),
-                #[cfg(feature = "universal")]
                 Ok(Command::PackProgress(id, pct)) => {
                     if self.downloads.progress(id, pct) {
                         self.update();
                     }
                 }
-                #[cfg(feature = "universal")]
                 Ok(Command::PackDone(id, result)) => self.finish_pack(id, result),
-                #[cfg(feature = "universal")]
-                Ok(Command::DevicesChanged) => {
-                    if watcher.as_ref().is_some_and(|w| w.consumed())
-                        && self.maintenance.task.is_none()
-                    {
-                        self.emit(json!({"deviceListChanged":true}));
-                    }
-                    // Back-to-back property notifications can cover one physical replug.
-                    // The periodic scan below remains a fallback for missed notifications.
-                    if self.maintenance.task.is_none()
-                        && last_change.elapsed() >= Duration::from_millis(140)
-                    {
-                        last_change = Instant::now();
-                        if self.mode == Mode::Global {
-                            self.monitor();
-                        } else if self.mode == Mode::Off && self.maintenance.reconnect.waiting {
-                            self.last_scan = Instant::now() - Duration::from_secs(1);
-                        }
-                    }
-                }
-                #[cfg(feature = "universal")]
-                Ok(Command::InventoryReady(id, plan)) => {
-                    if id == self.maintenance.revision && self.maintenance.task.is_none() {
-                        self.maintenance.inspecting = false;
-                        if std::mem::take(&mut self.maintenance.rescan) {
-                            self.inspect_devices();
-                        } else {
-                            self.emit(json!({"adapter":plan.summary}));
-                            self.maintenance.inventory = Some(plan);
-                        }
-                    }
-                }
-                #[cfg(feature = "universal")]
-                Ok(Command::DeviceProgress(s)) => {
-                    if self.maintenance.task.is_some() {
-                        self.maintenance.message = s;
-                        self.update();
-                    }
-                }
-                #[cfg(feature = "universal")]
-                Ok(Command::DeviceDone(result)) => self.device_done(result),
-                #[cfg(feature = "star-pilot")]
                 Ok(Command::TrialOpened(job, result)) => self.trial_opened(job, result),
-                #[cfg(feature = "universal")]
                 Ok(Command::AuditionStarted(id))
                     if self.enrollment.is_some()
                         && id == self.job
@@ -1463,14 +889,12 @@ impl Session {
                     self.phase = "english";
                     self.update();
                 }
-                #[cfg(feature = "universal")]
                 Ok(Command::VoiceProgress(id, stage)) => {
                     if self.current_job(id) && self.phase == "thinking" {
                         self.output.stage = stage;
                         self.update();
                     }
                 }
-                #[cfg(feature = "universal")]
                 Ok(Command::Ready(id, clip))
                     if self.output.ptt != 0 && self.mode == Mode::Global =>
                 {
@@ -1490,21 +914,10 @@ impl Session {
                 Ok(Command::Done(id, result)) if id == self.job => {
                     self.phase = "idle";
                     if let Err(e) = result {
-                        #[cfg(feature = "universal")]
                         self.output.clear_voice();
                         self.error = e;
                     }
                     self.update();
-                }
-                #[cfg(not(feature = "star-pilot"))]
-                Ok(Command::Setup(result)) => {
-                    self.cable.installing = false;
-                    self.scan();
-                    self.error = result.err().unwrap_or_default();
-                    self.emit(
-                        json!({"setupDone":true,"found":self.cable.available,"error":self.error}),
-                    );
-                    self.update()
                 }
                 _ => {}
             }
@@ -1512,7 +925,6 @@ impl Session {
         }
     }
 }
-#[cfg(feature = "universal")]
 struct OutputSettings {
     pair: crate::languages::Pair,
     personal: bool,
@@ -1530,7 +942,6 @@ struct OutputSettings {
     waiting: Option<(u64, Rendered)>,
     gate: Option<crate::delivery::Gate>,
 }
-#[cfg(feature = "universal")]
 impl OutputSettings {
     fn read() -> Self {
         let pref: Value = preference()
@@ -1539,7 +950,7 @@ impl OutputSettings {
             .unwrap_or_default();
         let mut settings = Self::from_value(
             &pref,
-            crate::personal::available() || crate::personal::available_for("es"),
+            crate::packs::runtime_ready(),
             crate::personal::callouts::available(),
         );
         settings.refresh_model();
@@ -1581,17 +992,17 @@ impl OutputSettings {
         self.personal &= saved.usable();
     }
     fn audition_language(&self) -> &'static str {
-        if self.pair.to == "es" {
-            "es"
-        } else {
-            "en"
-        }
+        self.pair.to
     }
     fn refresh_model(&mut self) {
-        self.available = crate::personal::available_for(self.audition_language());
+        self.available = crate::catalog::supports_personal(self.pair.to)
+            && crate::personal::available_for(self.pair.to);
     }
     fn use_personal(&self) -> bool {
-        self.personal && matches!(self.pair.to, "en" | "es")
+        self.personal
+            && self.available
+            && self.saved.usable()
+            && crate::catalog::supports_personal(self.pair.to)
     }
     fn prime(&mut self) {
         if cfg!(feature = "preview") {
@@ -1628,18 +1039,6 @@ impl OutputSettings {
     }
 }
 
-#[cfg(feature = "universal")]
-#[derive(Default)]
-struct Maintenance {
-    inventory: Option<crate::adaptive::Inventory>,
-    revision: u64,
-    inspecting: bool,
-    rescan: bool,
-    task: Option<crate::adaptive::Task>,
-    reconnect: crate::adaptive::Reconnect,
-    message: String,
-}
-#[cfg(feature = "universal")]
 impl Session {
     fn ptt_tick(&mut self) {
         use crate::delivery::Decision;
@@ -1651,7 +1050,7 @@ impl Session {
             && (self.output.origin == 0 || self.output.origin != window)
         {
             // A foreground change while still holding must not unmute the current
-            // phrase early. Let the endpoint finish the held interval and discard.
+            // phrase early. Let the bridge finish the held interval and discard.
             self.output.origin = 0;
             if self.phase == "thinking" {
                 self.cancel();
@@ -1678,132 +1077,10 @@ impl Session {
             }
         }
     }
-    fn try_reconnect(&mut self) {
-        if !self.maintenance.reconnect.waiting
-            || self.maintenance.task.is_some()
-            || self.last_scan.elapsed() < Duration::from_millis(720)
-        {
-            return;
-        }
-        self.last_scan = Instant::now();
-        let ids = crate::endpoint::devices::audit_ids().unwrap_or_default();
-        let key = self.key_down();
-        let exhausted = self.maintenance.reconnect.exhausted();
-        if self.maintenance.reconnect.observe(ids, key) {
-            self.activate(false);
-            self.update();
-        } else if exhausted != self.maintenance.reconnect.exhausted() {
-            self.update();
-        }
-    }
-    fn inspect_devices(&mut self) {
-        if cfg!(feature = "preview") {
-            return;
-        }
-        if self.maintenance.inspecting {
-            self.maintenance.rescan = true;
-            return;
-        }
-        self.maintenance.inspecting = true;
-        self.emit(json!({"adapterPending":true}));
-        self.maintenance.inventory = None;
-        self.maintenance.revision = self.maintenance.revision.wrapping_add(1);
-        let id = self.maintenance.revision;
-        let tx = self.tx.clone();
-        thread::spawn(move || {
-            let _ = tx.send(Command::InventoryReady(id, crate::adaptive::scan()));
-        });
-    }
-    fn device_task(&mut self, action: crate::adaptive::Action) {
-        use crate::adaptive::{Action, Task};
-        if cfg!(feature = "preview")
-            || self.phase != "idle"
-            || self.mode == Mode::Test
-            || self.key_down()
-            || self
-                .live
-                .as_ref()
-                .is_some_and(|l| l.audio.held() || l.audio.is_playing())
-        {
-            self.emit(json!({"deviceResult":{"error":"请等待当前发言结束后再检测"}}));
-            return;
-        }
-        let Some(plan) = self.maintenance.inventory.clone() else {
-            self.emit(json!({"deviceResult":{"error":"请先刷新设备"}}));
-            return;
-        };
-        let resume = self.mode == Mode::Global && action != Action::Detach;
-        self.maintenance.reconnect.reset();
-        self.stop();
-        self.endpoint_issue.clear();
-        let stop = Arc::new(AtomicBool::new(false));
-        let token = stop.clone();
-        let tx = self.tx.clone();
-        self.maintenance.message = "正在核实麦克风状态…".into();
-        let personal = self.output.personal;
-        let worker = thread::Builder::new()
-            .name("Lilt device check".into())
-            .spawn(move || {
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    plan.work(action, &token, personal, |message| {
-                        let _ = tx.send(Command::DeviceProgress(message));
-                    })
-                }))
-                .unwrap_or_else(|_| Err("检测异常中断，请核对设备状态".into()));
-                let _ = tx.send(Command::DeviceDone(result));
-            });
-        match worker {
-            Ok(worker) => {
-                self.maintenance.task = Some(Task {
-                    stop,
-                    worker,
-                    resume,
-                    action,
-                })
-            }
-            Err(_) => {
-                self.emit(json!({"deviceResult":{"error":"无法启动检测"}}));
-                if resume {
-                    self.activate(false);
-                }
-            }
-        }
-    }
-    fn device_done(&mut self, result: Result<Value, String>) {
-        let Some(task) = self.maintenance.task.take() else {
-            return;
-        };
-        let resume =
-            task.resume || (result.is_ok() && task.action == crate::adaptive::Action::Attach);
-        let cancelled = task.stop.load(Acquire);
-        let task_action = task.action;
-        task.close();
-        self.maintenance.message.clear();
-        self.scan();
-        let response = match result {
-            Ok(v) => v,
-            Err(e) => json!({"error":e}),
-        };
-        // Re-open only a freshly enumerated set. No pending utterance survives
-        // inspection. Never silently resume after a failed audio check.
-        if resume
-            && (response["error"].is_null()
-                || (cancelled && task_action == crate::adaptive::Action::Verify))
-        {
-            self.activate(false);
-        } else if let Some(message) = response["error"].as_str() {
-            self.error = message.into();
-        }
-        self.inspect_devices();
-        self.update();
-        self.emit(json!({"deviceResult":response}));
-    }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(feature = "star-pilot")]
     #[test]
     fn trial_shortcut_requires_a_fresh_foreground_press() {
         let mut last = None;
@@ -1817,11 +1094,10 @@ mod tests {
         assert_eq!(key_edge(&mut last, false), Some(false));
         assert_eq!(key_edge(&mut last, false), None);
     }
-    #[cfg(feature = "universal")]
     #[test]
     fn language_directions_save_and_restore() {
-        for from in ["zh", "es", "en"] {
-            for to in ["zh", "es", "en"] {
+        for from in ["zh", "es", "en", "ru"] {
+            for to in ["zh", "es", "en", "ru"] {
                 let settings =
                     OutputSettings::from_value(&json!({"from":from,"to":to}), true, true);
                 let saved = OutputSettings::from_value(&settings.preferences(), true, true);
@@ -1833,7 +1109,6 @@ mod tests {
             }
         }
     }
-    #[cfg(feature = "universal")]
     #[test]
     fn last_voice_is_separate_from_the_switch_and_is_never_persisted() {
         let mut out = OutputSettings::from_value(&json!({"personal":true}), true, true);
@@ -1851,7 +1126,6 @@ mod tests {
         assert!(!out.demo);
         assert!(!out.personal);
     }
-    #[cfg(feature = "universal")]
     #[test]
     fn output_options_never_store_audio_or_reactivate_missing_models() {
         let prefs = json!({"personal":true,"terms":true,"ptt":"V","audio":"not a preference","text":"private"});
@@ -1876,17 +1150,22 @@ mod tests {
         );
     }
     #[test]
-    #[cfg(feature = "universal")]
-    fn one_profile_follows_english_and_spanish_but_not_chinese() {
+    fn profile_is_used_only_for_supported_targets() {
         let mut out = OutputSettings::from_value(&json!({"personal":true}), true, true);
         out.set_profile(SavedVoice::Ready(80000));
-        for (from, to) in [("zh", "es"), ("es", "zh"), ("zh", "en"), ("en", "es")] {
+        for to in crate::catalog::ALL
+            .iter()
+            .map(|item| item.code)
+            .filter(|code| crate::catalog::output(code))
+        {
+            let from = if to == "zh" { "en" } else { "zh" };
             out.pair = crate::languages::Pair::parse(from, to).unwrap();
-            assert_eq!(out.use_personal(), to != "zh");
-            assert_eq!(
-                out.audition_language(),
-                if to == "es" { "es" } else { "en" }
-            );
+            assert_eq!(out.use_personal(), crate::catalog::supports_personal(to));
+            if !crate::catalog::supports_personal(to) {
+                out.prime();
+                assert!(out.renderer.is_none());
+            }
+            assert_eq!(out.audition_language(), to);
             assert!(out.preferences()["personal"].as_bool().unwrap());
         }
     }

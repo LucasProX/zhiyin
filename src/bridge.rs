@@ -24,9 +24,8 @@ fn down(key: i32) -> bool {
     unsafe { GetAsyncKeyState(key) < 0 }
 }
 
-// Do not expose an arbitrary CPAL device as a microphone. The caller resolves
-// the PnP-backed physical endpoint first. Reject duplicates and virtual aliases.
-fn acceptable_source(name: &str) -> bool {
+// Reject duplicate names, the virtual return and feedback paths.
+pub(crate) fn acceptable_source(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     !n.trim().is_empty()
         && !n.contains("vb-audio")
@@ -203,7 +202,7 @@ impl Mixer {
     }
     fn queue(&mut self, samples: Vec<f32>) -> Result<(), String> {
         if samples.is_empty() {
-            return Err("英语语音为空".into());
+            return Err("译音为空".into());
         }
         if self.held() || self.serial != self.delivered || self.released {
             return Err("上一句已取消".into());

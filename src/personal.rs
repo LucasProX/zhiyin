@@ -1,4 +1,4 @@
-//! Opt-in English and Spanish voices. A user-confirmed reference is protected by
+//! Opt-in Pocket TTS voices. A user-confirmed reference is protected by
 //! Windows DPAPI. Disposable workers keep native inference outside the audio gate.
 pub(crate) mod callouts;
 #[path = "language_voice.rs"]
@@ -77,10 +77,10 @@ const TIMEOUT: &str = "本机音色合成超时";
 pub(crate) const EXAMPLE: &str = "There are two people on the left. Let's go together.";
 const SPANISH_EXAMPLE: &str = "Hay dos personas a la izquierda, vamos juntos.";
 pub(crate) fn example(lang: &str) -> &'static str {
-    if lang == "es" {
-        SPANISH_EXAMPLE
-    } else {
-        EXAMPLE
+    match lang {
+        "es" => SPANISH_EXAMPLE,
+        "en" => EXAMPLE,
+        _ => crate::catalog::find(lang).map_or("", |l| l.example),
     }
 }
 const LIMIT: usize = 16000 * 15;
@@ -145,9 +145,6 @@ impl Stage {
 }
 fn directory() -> Option<PathBuf> {
     crate::speech::engine_dir().map(|p| p.join("personal"))
-}
-pub(crate) fn available() -> bool {
-    available_for("en")
 }
 pub(crate) fn available_for(lang: &str) -> bool {
     crate::packs::Component::personal(lang).is_some_and(|model| model.path().is_some())
@@ -325,7 +322,8 @@ fn runtime(dir: &Path) -> Result<usize, String> {
     }
     Ok(h)
 }
-fn worker(spanish: bool) -> Result<(), String> {
+fn worker(lang: &str) -> Result<(), String> {
+    let model = crate::packs::Component::personal(lang).ok_or(UNAVAILABLE)?;
     let dir = directory().ok_or(UNAVAILABLE)?;
     let libs: Vec<_> = PINNED
         .iter()
@@ -333,8 +331,6 @@ fn worker(spanish: bool) -> Result<(), String> {
         .filter(|(f, _, _)| f.ends_with(".dll"))
         .collect();
     let _libraries = checked_files(&dir, &libs)?;
-    let model =
-        crate::packs::Component::personal(if spanish { "es" } else { "en" }).ok_or(UNAVAILABLE)?;
     let model_dir = model.path().ok_or(UNAVAILABLE)?;
     let _models = checked_files(&model_dir, &model.pins())?;
     let h = runtime(&dir)?;
@@ -401,7 +397,7 @@ fn worker(spanish: bool) -> Result<(), String> {
         if check_reference(&data).is_err() {
             return Err(BAD.into());
         }
-        if spanish {
+        if lang != "en" {
             level_spanish_reference(&mut data);
         }
         let reference = crate::audio::resample(&data, 16000, 24000);
@@ -471,11 +467,7 @@ impl Pending {
             return Err(UNAVAILABLE.into());
         }
         let child = Command::new(std::env::current_exe().map_err(|_| UNAVAILABLE)?)
-            .arg(if lang == "es" {
-                "--voice-worker-es"
-            } else {
-                "--voice-worker"
-            })
+            .args(["--voice-worker", lang])
             .creation_flags(0x08000000)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -621,6 +613,10 @@ pub(crate) fn saved_voice(
 ) -> Result<(Vec<f32>, u32, Source), String> {
     if !active() {
         return Err(STOP.into());
+    }
+    if !crate::catalog::supports_personal(lang) {
+        let (audio, rate) = language_voice::synthesize_while(lang, text, active)?;
+        return Ok((audio, rate, Source::System));
     }
     render_loaded(lang, pending, text, profile::load(), active, progress)
 }
@@ -772,7 +768,12 @@ pub(crate) fn cli(command: &str) -> bool {
             callouts::cli(command)
         }
         "--voice-worker" | "--voice-worker-es" => {
-            if let Err(error) = worker(command == "--voice-worker-es") {
+            let lang = if command == "--voice-worker-es" {
+                "es".to_owned()
+            } else {
+                std::env::args().nth(2).unwrap_or_else(|| "en".to_owned())
+            };
+            if let Err(error) = worker(&lang) {
                 std::process::exit(match error.as_str() {
                     UNAVAILABLE => 4,
                     SILENT_RENDER => SILENT_EXIT,

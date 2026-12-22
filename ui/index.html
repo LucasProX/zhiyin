@@ -19,7 +19,9 @@
 <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v1.6"/></symbol>
 <symbol id="x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
 <symbol id="play" viewBox="0 0 24 24"><path d="M7 5a1 1 0 0 1 1.6-.9L20 11a1.2 1.2 0 0 1 0 2L8.6 20A1 1 0 0 1 7 19Z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
 <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5 11-11"/></symbol>
+<symbol id="searchIcon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.8"/><path d="M15.5 15.5 21 21"/></symbol>
 <symbol id="pad" viewBox="0 0 24 24"><path d="M4 7c1-3 4-3 8-2s7-1 8 2c1.5 4 4 12.4.7 12.4-2 0-3.3-2.3-5.2-4H8.4c-1.9 1.7-3.2 4-5.2 4C0 19.4 2.5 11 4 7Z"/><path d="M5.5 10.5h4m-2-2v4m8-1h.1m2.4-2.3h.1"/></symbol>
 <symbol id="talk" viewBox="0 0 24 24"><path d="M4 10v4m4-8v12m4-15v18m4-13v8m4-6v4"/></symbol>
 <symbol id="voiceIcon" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 19.4c.3-3.5 2.5-5.4 6.2-5.4s5.9 1.9 6.2 5.4m.7-13.1a5 5 0 0 1 0 6.1m3-8.5a8.4 8.4 0 0 1 0 10.9"/></symbol>
@@ -43,9 +45,9 @@
 <div id="caption"><h1 id="headline">正在检查麦克风</h1>
  <div class="pair" id="fixedPair"><span>中文</span><svg><use href="#arrow"/></svg><span>英语</span></div>
  <div class="pair languages" id="languages" role="group" aria-label="翻译方向" hidden>
-  <label><span>说</span><select id="languageFrom" aria-label="说什么语言" title="说什么语言"></select><svg aria-hidden="true"><use href="#next"/></svg></label>
+  <button class="languagePick" id="languageFrom" aria-haspopup="dialog" aria-controls="languageDialog"><span>说</span><strong>中文</strong><svg aria-hidden="true"><use href="#next"/></svg></button>
   <button id="swapLanguages" title="交换翻译方向" aria-label="交换翻译方向"><svg><use href="#swap"/></svg></button>
-  <label><span>译成</span><select id="languageTo" aria-label="翻成什么语言" title="翻成什么语言"></select><svg aria-hidden="true"><use href="#next"/></svg></label>
+  <button class="languagePick" id="languageTo" aria-haspopup="dialog" aria-controls="languageDialog"><span>译成</span><strong>英语</strong><svg aria-hidden="true"><use href="#next"/></svg></button>
  </div>
 </div>
 <div id="controls" inert>
@@ -65,18 +67,17 @@
 <div id="veil" hidden></div>
 <section class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
  <div class="cap"><h2 id="sheetTitle"></h2><button id="back" title="返回" aria-label="返回"><svg><use href="#x"/></svg></button></div>
- <div class="pane" id="keys" hidden><p id="keyGuide">在任意窗口按住按键说中文，松开后发送英语。平时麦克风照常传出原声。</p>
+ <div class="pane" id="keys" hidden><p id="keyGuide">在任意窗口按住翻译键说话，松开后发送译音。</p>
  <div class="options"><button data-key="5">鼠标侧键 4 <small>后侧键</small></button><button data-key="6">鼠标侧键 5 <small>前侧键</small></button><button data-key="119">F8 <small>键盘</small></button></div></div>
  <div class="pane" id="prefs" hidden>
- <div class="options"><div><span>离线引擎</span><small id="model"></small></div><div><span>输入</span><small id="device"></small></div>
+ <div class="options"><div><span>离线引擎</span><small id="model"></small></div><div><span>声音来源</span><small id="device"></small></div>
  <div><span>本机播放</span><small id="player"></small></div>
  <div id="fixedVoice"><span>输出语音</span><small>系统英语音色</small></div>
  <button id="openOutput" hidden><span>语音与发言</span><small id="outputSummary"></small><svg class="chev"><use href="#next"/></svg></button>
  <button id="openProfile" hidden><span>我的音色</span><small id="profileSummary"></small><svg class="chev"><use href="#next"/></svg></button>
- <button id="manage" hidden><span>设备检测与适配</span><small>查看详情</small><svg class="chev"><use href="#next"/></svg></button>
- <button id="connection">麦克风状态<small id="connectLabel"></small><svg class="chev"><use href="#next"/></svg></button>
+ <button id="connection">虚拟麦克风<small id="connectLabel"></small><svg class="chev"><use href="#next"/></svg></button>
  </div>
- <p id="privacyGuide">开启后，zhiyin 持续读取麦克风以传递原声。只有按住时的语音会在本机翻译，不保存录音。关闭或退出会还原默认输入。</p><div class="version" id="version">zhiyin &nbsp; 0.2.0 &nbsp; · &nbsp; Windows 11</div></div>
+ <p id="privacyGuide">开启后，zhiyin 持续读取麦克风以传递原声。只有按住时的语音会在本机翻译，不保存录音。不会更改系统默认设备。</p><div class="version" id="version">zhiyin &nbsp; · &nbsp; Windows x64</div></div>
  <div class="pane" id="output" hidden>
   <h3 id="outputHeading">英语音色</h3>
   <div class="options voiceOptions" id="voiceChoices" role="group" aria-labelledby="outputHeading">
@@ -124,18 +125,28 @@
    <button id="profileCancel" class="text">稍后再说</button>
   </div>
  </div>
- <div class="pane" id="repair" hidden>
- <div class="notice"><i class="badge blue"><svg><use href="#phones"/></svg></i><div><strong>Windows 正在使用虚拟线</strong><p id="repairHelp"></p></div></div>
- <div id="choices" class="options"></div>
- <p id="repairNote">只会更改指向 VB-CABLE 的系统默认项，其他设备保持不变。</p>
- <button class="primary" id="restore">恢复并开启翻译</button>
- <button class="text" id="noChange">保持当前设置</button>
- </div>
  <div class="pane" id="setup" hidden>
- <div class="notice"><i class="badge blue"><svg><use href="#mic"/></svg></i><div><strong id="cableTitle"></strong><p id="cableHint"></p></div></div>
- <p id="cableDetail"></p>
- <button class="primary" id="install">打开官方安装程序</button>
- <button class="text" id="local">先在本机试听</button>
+  <div id="cableBanner" role="status" aria-live="polite">
+   <i aria-hidden="true"><svg><use id="cableIcon" href="#mic"/></svg></i>
+   <div><strong id="cableTitle"></strong><span id="cableHint"></span></div>
+  </div>
+  <div id="cableSteps">
+   <p>在 Steam、游戏或通话软件中，将<strong>输入设备</strong>设为</p>
+   <div id="cableCard"><i class="badge blue"><svg><use href="#mic"/></svg></i>
+    <div><strong id="cableDevice">CABLE Output</strong><span id="cableBrand">VB-Audio Virtual Cable</span></div>
+   </div>
+   <p id="cableAvoid">请勿选择 CABLE Input。系统默认设备保持不变。</p>
+   <div class="cableGuide">
+    <svg><use href="#talk"/></svg><div><b id="cableKey"></b><span>发语音消息时，等译音发完再结束录音。</span></div>
+   </div>
+  </div>
+  <div id="cableMissing" hidden>
+   <p>知音通过 VB-CABLE 把原声和译音送给其他软件。请从官网获取 Windows 版，解压后以管理员身份运行安装程序，按提示重启，再回来检测。</p>
+   <p>已安装过的用户可先重新检测。只想听翻译效果，可以直接在本机试听。</p>
+  </div>
+  <p id="cableDetail"></p>
+  <button class="primary" id="cableAction">知道了</button>
+  <div id="cableOptions"><button class="text" id="cableRefresh">重新检测</button><button class="text" id="local">本机试听</button></div>
  </div>
  <div class="pane" id="test" hidden>
  <p class="privacy" id="trialGuide">只在本机播放，不送入虚拟麦克风</p>
@@ -148,27 +159,11 @@
  <button id="hold" class="primary"><svg><use href="#mic"/></svg><span>按住说话</span></button>
  <button id="sample" class="text"><svg><use href="#play"/></svg><span>试听示例</span></button>
  </div>
- <div class="pane" id="inputs" hidden>
- <div id="inputRows" class="options" aria-live="polite"></div>
- <p id="inputHelp"></p>
- <button id="manageInputs" class="primary">设备检测与适配</button>
- <button id="inputsBack" class="text">返回麦克风状态</button>
- <button id="refreshInputs" class="text">刷新设备</button>
- </div>
- <div class="pane" id="devices" hidden>
- <div class="deviceHero" id="deviceHero" role="status" aria-live="polite"><i><svg><use id="deviceIcon" href="#mic"/></svg></i>
- <div><strong id="deviceTitle">正在检查设备</strong><span id="deviceHint">保留游戏和系统的输入选择</span></div></div>
- <div class="options" id="hardwareRows"></div>
- <p id="deviceGuide"></p>
- <button class="primary" id="devicePrimary" disabled>检查麦克风</button>
- <div id="deviceSecondary"><button class="text" id="deviceVerify">检测已接入设备</button><button class="text" id="deviceRefresh">重新扫描</button><button class="text" id="deviceRestore">撤销适配</button></div>
- </div>
  <div class="pane" id="live" hidden>
  <div class="options">
  <div><span>声音来源</span><small id="liveSource"></small></div>
- <div id="routeRow"><span id="routeLabel">默认输入</span><small id="routeValue">CABLE Output</small></div>
- <button id="inspectInputs" hidden><span>接入范围</span><small id="attachedCount"></small><svg class="chev"><use href="#next"/></svg></button>
- <div><span id="sessionLabel">正在接收</span><small id="listeners"></small></div>
+ <button id="routeHelp"><span>应用输入</span><small id="routeValue">CABLE Output</small><svg class="chev"><use href="#next"/></svg></button>
+ <div id="routeReaders"><span>正在用虚拟麦克风</span><small id="listeners"></small></div>
  </div>
  <div id="liveWarning" role="alert" hidden></div>
  <div class="testBox latest"><div id="liveState"></div><div id="liveText"></div><div id="liveVoice" role="status" hidden></div></div>
@@ -177,11 +172,23 @@
  </div>
 </section>
 </main>
+<dialog id="languageDialog" aria-labelledby="languageTitle">
+ <div class="languageCap"><h2 id="languageTitle">选择语言</h2><button id="languageClose" aria-label="关闭语言选择"><svg><use href="#x"/></svg></button></div>
+ <label class="languageSearch"><svg aria-hidden="true"><use href="#searchIcon"/></svg>
+  <input id="languageSearch" type="search" aria-label="搜索语言" placeholder="搜索中文名、当地名称或语言代码" autocomplete="off" spellcheck="false" maxlength="70" autofocus>
+ </label>
+ <div class="languageToolbar"><span id="languageCount" role="status" aria-atomic="true"></span>
+  <button id="languageFilter" aria-pressed="false"><svg aria-hidden="true"><use href="#voiceIcon"/></svg>仅看支持本人音色</button>
+ </div>
+ <div id="languageList" role="group" aria-labelledby="languageTitle"></div>
+ <div id="languageEmpty" hidden><span>没有找到匹配的语言</span><button id="languageReset">显示全部语言</button></div>
+</dialog>
 <dialog id="packDialog" aria-labelledby="packTitle" aria-describedby="packHint packParts packSize">
- <div class="packEmblem" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></div>
+ <button id="packSettingsClose" aria-label="关闭语音设置提示" hidden><svg><use href="#x"/></svg></button>
+ <div class="packEmblem" aria-hidden="true"><svg><use id="packIcon" href="#download"/></svg></div>
  <h2 id="packTitle"></h2>
  <p id="packHint"></p>
- <div class="packFiles">
+ <div class="packFiles" id="packFiles">
   <div><span id="packParts"></span><span id="packSize"></span></div>
   <div id="packProgress" hidden><progress id="packBar" max="100" value="0" aria-label="下载进度"></progress><span id="packPercent"></span></div>
  </div>

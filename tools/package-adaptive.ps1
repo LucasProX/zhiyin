@@ -3,11 +3,9 @@
 # the GUI, provisions a microphone, or reads Lilt's user data directory.
 [CmdletBinding()]
 param(
-    [ValidateSet('verification','adaptive','distribution')][string]$Source='verification',
-    [string]$RedistFolder,
-    [switch]$PublicPreview,
-    [switch]$CheckAdminImage,
-    [switch]$Quick
+    [ValidateSet('distribution')][string]$Source='distribution',
+    [switch]$PublicPreview=$true,
+    [switch]$CheckAdminImage=$true
 )
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
@@ -17,12 +15,9 @@ $project=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $installer=Join-Path $PSScriptRoot 'installer'
 $local=Join-Path $project '.local'
 $work=Join-Path $local ('offline-msi-'+[guid]::NewGuid().ToString('N'))
-$packageDir=Join-Path $local 'offline'
-if($PublicPreview){
-    if($Source -ne 'distribution' -or $Quick){throw 'A public preview requires an audited distribution build and full package checks.'}
-    $packageDir=Join-Path $project 'dist\windows'
-}
-$appName=if($Source -eq 'distribution'){'zhiyin'}else{'Lilt'}
+if(!$PublicPreview){throw 'Only the virtual microphone client is distributed.'}
+$packageDir=Join-Path $project 'dist\windows'
+$appName='zhiyin'
 $bin=Join-Path $project "target\$Source"
 $system=[Environment]::SystemDirectory
 $oldPath=$env:Path
@@ -44,47 +39,45 @@ function Test-LiltOfflineImage([string]$Folder,[object[]]$Entries){
     foreach($entry in $Entries){Assert-LiltHash (Join-Path $Folder $entry.Relative) $entry.Hash}
     $app=Join-Path $Folder "$appName.exe"
     $userData=$env:LOCALAPPDATA
-    try{
-        if($PublicPreview){
-            # Supply the same verified optional packs a user can fetch in-app.
-            # Keep these fixtures outside the MSI and away from the user's data.
-            $env:LOCALAPPDATA=New-LiltOfflineFolder (Join-Path $work 'fixture-user')
-            $packs=New-LiltOfflineFolder (Join-Path $env:LOCALAPPDATA 'Lilt\packs')
-            $engine=New-LiltOfflineFolder (Join-Path $packs 'ctranslate2-4.6.0-cp312')
-            foreach($name in @('_ext.cp312-win_amd64.pyd','ctranslate2.dll','cudnn64_9.dll','libiomp5md.dll')){
-                Copy-Item -LiteralPath (Join-Path $project "engine\languages\runtime\$name") -Destination $engine
-            }
-            Copy-Item -LiteralPath (Join-Path $project 'engine\languages\voices') -Destination (Join-Path $packs 'es-davefx-v1') -Recurse
+    try {
+        # Keep every diagnostic isolated from the user's preferences,
+        # downloaded models and encrypted voice sample.
+        $env:LOCALAPPDATA=New-LiltOfflineFolder (Join-Path $work 'fixture-user')
+        $route=Get-LiltOfflineReport $app @('--check-virtual')
+        if($route.virtualOnly -ne $true -or $route.enginePresent -ne $true -or
+           $route.captureStarted -ne $false -or $route.defaultsChanged -ne $false -or
+           $route.cableAvailable -isnot [bool]){
+            throw 'The package must support virtual routing without capturing audio or changing defaults.'
         }
+        $catalog=Get-LiltOfflineReport $app @('--check-catalog')
+        $nInputs=@($catalog | Where-Object input).Count
+        $nOutputs=@($catalog | Where-Object output).Count
+        $nPersonal=@($catalog | Where-Object personal).Count
+        if($nInputs -ne 99 -or $nOutputs -ne 43 -or $nPersonal -ne 7){
+            throw "Unexpected language catalog ($nInputs, $nOutputs, $nPersonal)."
+        }
+        Write-Host "Verified virtual-only routing and language catalog. Cable available = $($route.cableAvailable)."
+        # Use copies of optional packs outside the image to simulate a user
+        # who has already downloaded the Spanish voice and translator.
+        $packs=New-LiltOfflineFolder (Join-Path $env:LOCALAPPDATA 'Lilt\packs')
+        $engine=New-LiltOfflineFolder (Join-Path $packs 'ctranslate2-4.6.0-cp312')
+        foreach($name in @('_ext.cp312-win_amd64.pyd','ctranslate2.dll','cudnn64_9.dll','libiomp5md.dll')){
+            Copy-Item -LiteralPath (Join-Path $project "engine\languages\runtime\$name") -Destination $engine
+        }
+        Copy-Item -LiteralPath (Join-Path $project 'engine\languages\voices') -Destination (Join-Path $packs 'es-davefx-v1') -Recurse
         $lang=Get-LiltOfflineReport $app @('--check-languages')
+        if(!$lang.offline -or $lang.captureStarted -or $lang.playbackStarted -or $lang.cases.Count -ne 2 -or
+           $lang.cases[0].to -ne 'es' -or $lang.cases[1].to -ne 'zh'){throw 'Spanish voice package check failed.'}
+        Write-Host 'Offline Mandarin and Spanish speech verified in both directions.'
+        $profile=Get-LiltOfflineReport $app @('--check-voice-profile')
+        if(!$profile.storageRoundtrip -or !$profile.syntheticReference -or $profile.captureStarted -or $profile.playbackStarted -or
+           !$profile.auditionVerified -or $profile.cases[0].selected.source -ne 'personal' -or $profile.cases[0].englishMs -lt 500){
+            throw 'The offline package could not reload and synthesize its encrypted synthetic sample.'
+        }
+        $terms=Get-LiltOfflineReport $app @('--check-game-voice')
+        if(!$terms.synthetic -or $terms.captureStarted -or !$terms.cases[0].matched){throw 'Bundled SenseVoice check failed.'}
+        Write-Host "Whisper, Pocket TTS and SenseVoice checks passed. Matched audio $($profile.cases[0].englishMs) ms. No microphone capture."
     }finally{$env:LOCALAPPDATA=$userData}
-    if(!$lang.offline -or $lang.captureStarted -or $lang.playbackStarted -or $lang.cases.Count -ne 2 -or
-       $lang.cases[0].to -ne 'es' -or $lang.cases[1].to -ne 'zh'){throw 'Spanish voice package check failed.'}
-    Write-Host 'Offline Mandarin and Spanish speech verified in both directions.'
-    if($Quick){return}
-    $inventory=Get-LiltOfflineReport $app @('--check-inputs')
-    $helper=Get-LiltOfflineReport (Join-Path $Folder "$appName.DeviceHost.exe") @('--inventory')
-    $checker=Get-LiltOfflineReport (Join-Path $Folder "$appName.Compatibility.exe") @('--report')
-    if(!$inventory.enginePresent -or $inventory.defaultsChanged -or $inventory.captureStarted -or
-        $inventory.graphVerified -or $inventory.adapter.trusted -or $helper.canInstall -or
-        !$helper.inventoryOnly -or $helper.captureStarted -or !$checker.inventoryOnly -or
-        $checker.error -or $checker.captureStarted -or $checker.installAttempted -or
-        $inventory.adapter.devices.Count -ne $helper.devices.Count){
-        throw 'The unpacked desktop, inventory and checker must agree without touching any devices.'
-    }
-    $voice=Get-LiltOfflineReport $app @('--check-speech','--synthetic-personal')
-    if(!$voice.offline -or $voice.captureStarted -or $voice.syntheticVoice -cne 'matched' -or $voice.englishMs -lt 500){
-        throw 'Bundled Whisper + Pocket TTS failed the synthetic speech check.'
-    }
-    $profile=Get-LiltOfflineReport $app @('--check-voice-profile')
-    if(!$profile.storageRoundtrip -or !$profile.syntheticReference -or $profile.captureStarted -or $profile.playbackStarted -or
-        !$profile.auditionVerified -or $profile.cases[0].selected.source -ne 'personal'){
-        throw 'The offline package could not reload and synthesize its encrypted synthetic sample.'
-    }
-    Write-Host 'Offline image verified encrypted profile, English preview and saved-voice playback selection.'
-    $terms=Get-LiltOfflineReport $app @('--check-game-voice')
-    if(!$terms.synthetic -or $terms.captureStarted -or !$terms.cases[0].matched){throw 'Bundled SenseVoice check failed.'}
-    Write-Host "Unpacked offline checks passed. Matched audio $($voice.englishMs) ms. No microphone capture."
 }
 function Add-LiltOfflineFile([string]$Path,[string]$Relative,[string]$Expected){
     if($Relative -notmatch '^(?:[a-zA-Z0-9_-]+\\)*[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$' -or
@@ -100,63 +93,21 @@ function Add-LiltOfflineFile([string]$Path,[string]$Relative,[string]$Expected){
     $files.Add([pscustomobject]@{Id=$id;Sequence=$seq;Relative=$Relative;Length=$item.Length;Hash=$actual})
     $fileNames.Add($Relative)
 }
-function Get-LiltRuntimeDirectory {
-    if($RedistFolder){return (Resolve-Path -LiteralPath $RedistFolder).Path}
-    # Use the cached x64 VC redistributable as source, never System32.
-    $cabHash='FDC1722B704BDD0AA487F00A830BEBD8AC698E2406099B424BFB5C873DC39E22'
-    $cab=Get-ChildItem -Path (Join-Path $env:ProgramData 'Package Cache\*\packages\vcRuntimeMinimum_amd64\cab1.cab') -File -ErrorAction SilentlyContinue |
-        Where-Object {(Get-FileHash -LiteralPath $_.FullName).Hash -ceq $cabHash} | Select-Object -First 1
-    if(!$cab){throw 'Provide a local x64 Visual C++ redistributable directory with -RedistFolder. No downloads are performed.'}
-    $runtime=New-LiltOfflineFolder (Join-Path $work 'redist')
-    & (Join-Path $system 'expand.exe') $cab.FullName '-F:*.dll_amd64' $runtime | Out-Null
-    foreach($name in $runtimeFiles){Copy-Item -LiteralPath (Join-Path $runtime ($name+'_amd64')) -Destination (Join-Path $runtime $name)}
-    $runtime
-}
-function Add-LiltRuntimes {
-    $runtimeFiles=@('vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll','msvcp140_1.dll','vcomp140.dll')
-    $runtimeDir=Get-LiltRuntimeDirectory
-    foreach($name in $runtimeFiles){
-        $path=Join-Path $runtimeDir $name
-        $signature=Get-AuthenticodeSignature -LiteralPath $path
-        if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)'){
-            throw "A Microsoft-signed x64 Visual C++ runtime is required for $name"
-        }
-        $bytes=[IO.File]::ReadAllBytes($path)
-        $pe=[BitConverter]::ToInt32($bytes,60)
-        if([BitConverter]::ToUInt16($bytes,$pe+4) -ne 0x8664){throw "Expected a Windows x64 runtime $name"}
-        $hash=(Get-FileHash -LiteralPath $path).Hash
-        # Whisper is a separate process. LoadLibraryEx for Pocket TTS searches
-        # the module's own directory and System32, not the working directory.
-        foreach($prefix in @('','engine\','engine\personal\','engine\languages\runtime\')){
-            if($prefix -eq 'engine\languages\runtime\' -and $name -notin @('msvcp140.dll','msvcp140_1.dll')){continue}
-            if($name -eq 'vcomp140.dll' -and $prefix -ne 'engine\'){continue}
-            Add-LiltOfflineFile $path ($prefix+$name) $hash
-        }
-    }
-}
 function Write-LiltNotices {
     $env:Path="$Home\.cargo\bin;$env:Path"
-    # The existing notice writer uses the pilot target. Prove that its set
-    # of runtime crates is identical, and stop if a future feature diverges.
-    $cargoFlags=@('--locked','--offline','--target','x86_64-pc-windows-msvc','--edges','normal','--prefix','none','--format','{p}')
-    $pilot=@(& cargo tree @cargoFlags --features star-pilot | Sort-Object -Unique)
-    $adaptive=@(& cargo tree @cargoFlags --features universal | Sort-Object -Unique)
-    if(Compare-Object $pilot $adaptive){throw 'The adaptive build needs updated Rust dependencies in its notice generator.'}
-    & (Join-Path $PSScriptRoot 'write-rust-notices.ps1') -Folder $work -Pilot
+    & (Join-Path $PSScriptRoot 'write-rust-notices.ps1') -Folder $work -Distribution
     Add-LiltOfflineFile (Join-Path $work 'ThirdPartyNotices.txt') 'ThirdPartyNotices.txt'
     foreach($name in @('LICENSE','LICENSE-PERSONAL.md','LICENSE-SPEECH.txt','notes\SpanishTranslation.md','notes\SpanishVoices.md','notes\licenses\FunASR-MODEL-LICENSE.txt',
         'notes\licenses\ONNX-Runtime-MIT.txt','notes\licenses\ONNX-Runtime-Notices.txt',
         'notes\licenses\PocketTTS-CC-BY-4.0.txt','notes\licenses\Sherpa-ONNX-Apache-2.0.txt')){
         Add-LiltOfflineFile (Join-Path $project $name) $name
     }
-    $intro=if($PublicPreview){'Preview.txt'}else{'Offline.txt'}
-    Add-LiltOfflineFile (Join-Path $installer $intro) 'zhiyin.txt'
+    Add-LiltOfflineFile (Join-Path $installer 'Preview.txt') 'zhiyin.txt'
 }
 function New-LiltCabinet {
     $ddf=@('.OPTION EXPLICIT','.Set CabinetNameTemplate=engine.cab','.Set Cabinet=ON','.Set Compress=ON',
         '.Set CompressionType=MSZIP','.Set MaxDiskSize=0','.Set MaxCabinetSize=0',
         '.Set MaxDiskFileCount=0','.Set DiskDirectoryTemplate=.','.Set RptFileName=summary.txt','.Set InfFileName=engine.inf')
-    if($Quick){$ddf[3]='.Set Compress=OFF'}
     $ddf+=$files.Id
     $ddf|Set-Content -LiteralPath (Join-Path $work 'engine.ddf') -Encoding ascii
     Push-Location -LiteralPath $work
@@ -167,27 +118,32 @@ function New-LiltCabinet {
 }
 Push-Location -LiteralPath $project
 try {
+    # Reject previous builds before spending time compressing the model payload.
+    $entry=Join-Path $bin "$appName.exe"
+    $stamp=Join-Path $project 'target\dist-build\virtual-client.sha256'
+    if(!(Test-Path -LiteralPath $stamp -PathType Leaf)){
+        throw 'Rebuild the virtual microphone client with build-distribution.ps1.'
+    }
+    $clientHash=[IO.File]::ReadAllText($stamp).Trim()
+    Assert-LiltHash $entry $clientHash
     $null=New-LiltOfflineFolder $local
     $null=New-LiltOfflineFolder $packageDir
     $null=New-LiltOfflineFolder $work
     $files=[Collections.Generic.List[object]]::new()
     $fileNames=[Collections.Generic.List[string]]::new()
-    foreach($name in @("$appName.exe","$appName.DeviceHost.exe","$appName.Compatibility.exe")){
-        Add-LiltOfflineFile (Join-Path $bin $name) $name
-    }
+    Add-LiltOfflineFile $entry "$appName.exe" $clientHash
     foreach($line in Get-Content -LiteralPath (Join-Path $installer 'Engine.sha256')){
         if($line -cnotmatch '^([A-F0-9]{64})  (engine\\[A-Za-z0-9.\\_-]+)$'){throw 'Invalid engine manifest.'}
         $relative=$Matches[2]
         $hash=$Matches[1]
-        if($PublicPreview -and ($relative.StartsWith('engine\languages\voices\') -or
-            $relative -match '^engine\\languages\\runtime\\(?:_ext\..+|ctranslate2\.dll|cudnn64_9\.dll|libiomp5md\.dll|vcruntime140(?:_1)?\.dll)$')){continue}
+        if($relative.StartsWith('engine\languages\voices\') -or
+            $relative -match '^engine\\languages\\runtime\\(?:_ext\..+|ctranslate2\.dll|cudnn64_9\.dll|libiomp5md\.dll|vcruntime140(?:_1)?\.dll)$'){continue}
         Add-LiltOfflineFile (Join-Path $project $relative) $relative $hash
     }
-    if(!$PublicPreview){Add-LiltRuntimes}
     Write-LiltNotices
     $version=(Select-String -LiteralPath 'Cargo.toml' -Pattern '^version = "(\d+\.\d+\.\d+)"$'|Select-Object -First 1).Matches[0].Groups[1].Value
     $productCode=[guid]::NewGuid().ToString('B').ToUpperInvariant()
-    $fileName=if($PublicPreview){"zhiyin-$version-windows-x64.msi"}else{"zhiyin-$version-Offline-x64.msi"}
+    $fileName="zhiyin-$version-windows-x64.msi"
     $msi=Join-Path $work $fileName
     if(!('Lilt.Build.OfflineMsi' -as [type])){Add-Type -Path (Join-Path $installer 'OfflineMsi.cs')}
     $db=[Lilt.Build.OfflineMsi]::new($msi,$true)
@@ -227,6 +183,11 @@ try {
     $digest=(Get-FileHash -LiteralPath $msi).Hash
     [IO.File]::Move($msi,$result,$true)
     Assert-LiltHash $result $digest
+    $checksumFile=$result+'.sha256'
+    if((Test-Path -LiteralPath $checksumFile) -and ((Get-Item -LiteralPath $checksumFile).Attributes -band [IO.FileAttributes]::ReparsePoint)){
+        throw 'Refusing to replace a linked checksum.'
+    }
+    [IO.File]::WriteAllText($checksumFile,($digest.ToLowerInvariant()+'  '+$fileName+[Environment]::NewLine),[Text.Encoding]::ASCII)
     $total=($files | Measure-Object -Property Length -Sum).Sum
     $personal=($files | Where-Object {$_.Relative -match '^engine\\personal\\[^\\]+$'} | Measure-Object -Property Length -Sum).Sum
     [pscustomobject]@{Installer=$result;Sha256=$digest;Bytes=(Get-Item -LiteralPath $result).Length;UnpackedBytes=$total;

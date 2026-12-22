@@ -1,13 +1,9 @@
 //! Audio helpers for local preview and the standalone cable probe. The live
 //! microphone path, including its capture gate, is owned by bridge.rs.
-#[cfg(not(feature = "star-pilot"))]
-use cpal::Stream;
 use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
     Device, SampleFormat,
 };
-#[cfg(not(feature = "star-pilot"))]
-use std::sync::{atomic::AtomicU32, Mutex};
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering::*},
@@ -17,7 +13,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(not(feature = "star-pilot"))]
 pub const LIMIT: usize = 15;
 fn virtual_line(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
@@ -26,27 +21,13 @@ fn virtual_line(name: &str) -> bool {
 fn physical_name(d: &Device) -> Result<String, String> {
     let n = d.name().map_err(|_| "无法识别系统音频设备")?;
     if virtual_line(&n) {
-        #[cfg(feature = "star-pilot")]
         return Err("本机试听需要使用扬声器或耳机".into());
-        #[cfg(not(feature = "star-pilot"))]
-        return Err("当前设备是虚拟线，请在 zhiyin 中恢复音频设备".into());
     }
     Ok(n)
 }
-#[cfg(not(feature = "star-pilot"))]
-pub fn microphone() -> Result<String, String> {
-    physical_name(
-        &cpal::default_host()
-            .default_input_device()
-            .ok_or("未检测到麦克风")?,
-    )
-}
 fn output(cable: bool) -> Result<Device, String> {
     if cable {
-        #[cfg(not(feature = "star-pilot"))]
         return cable_output();
-        #[cfg(feature = "star-pilot")]
-        return Err("测试版不支持向虚拟线播放".into());
     }
     let d = cpal::default_host()
         .default_output_device()
@@ -54,7 +35,6 @@ fn output(cable: bool) -> Result<Device, String> {
     physical_name(&d)?;
     Ok(d)
 }
-#[cfg(not(feature = "star-pilot"))]
 fn cable_output() -> Result<Device, String> {
     let mut lines = cpal::default_host()
         .output_devices()
@@ -69,7 +49,6 @@ fn cable_output() -> Result<Device, String> {
     }
     Ok(d)
 }
-#[cfg(not(feature = "star-pilot"))]
 pub fn check_cable_output() -> Result<(), String> {
     cable_output()?
         .default_output_config()
@@ -106,93 +85,6 @@ pub(crate) fn resample(x: &[f32], from: u32, to: u32) -> Vec<f32> {
         })
         .collect()
 }
-
-#[cfg(not(feature = "star-pilot"))]
-pub struct Recording {
-    stream: Stream,
-    samples: Arc<Mutex<Vec<f32>>>,
-    rate: u32,
-    level: Arc<AtomicU32>,
-    failed: Arc<AtomicBool>,
-    pub since: Instant,
-}
-#[cfg(not(feature = "star-pilot"))]
-impl Recording {
-    pub fn begin() -> Result<Self, String> {
-        let device = cpal::default_host()
-            .default_input_device()
-            .ok_or("未检测到麦克风")?;
-        physical_name(&device)?;
-        let cfg = device
-            .default_input_config()
-            .map_err(|_| "无法读取麦克风格式")?;
-        let channels = cfg.channels() as usize;
-        let rate = cfg.sample_rate().0;
-        let samples = Arc::new(Mutex::new(Vec::with_capacity(rate as usize * LIMIT)));
-        let level = Arc::new(AtomicU32::new(0));
-        let failed = Arc::new(AtomicBool::new(false));
-        let (buf, amp, bad) = (samples.clone(), level.clone(), failed.clone());
-        let err = move |_| bad.store(true, Release);
-        macro_rules! input {
-            ($t:ty) => {{
-                device.build_input_stream(
-                    &cfg.clone().into(),
-                    move |data: &[$t], _| {
-                        let Ok(mut out) = buf.try_lock() else { return };
-                        let mut peak = 0.0f32;
-                        for frame in data.chunks_exact(channels) {
-                            if out.len() >= rate as usize * LIMIT {
-                                break;
-                            }
-                            let v = frame
-                                .iter()
-                                .map(|s| cpal::Sample::to_sample::<f32>(*s))
-                                .sum::<f32>()
-                                / channels as f32;
-                            peak = peak.max(v.abs());
-                            out.push(v);
-                        }
-                        amp.store((peak.sqrt().min(1.) * 100.) as u32, Relaxed);
-                    },
-                    err,
-                    None,
-                )
-            }};
-        }
-        let stream = match cfg.sample_format() {
-            SampleFormat::F32 => input!(f32),
-            SampleFormat::I16 => input!(i16),
-            SampleFormat::I32 => input!(i32),
-            SampleFormat::U16 => input!(u16),
-            _ => return Err("当前麦克风采样格式暂不支持".into()),
-        }
-        .map_err(|_| "无法打开麦克风，请检查麦克风权限和占用情况")?;
-        stream.play().map_err(|_| "无法启动麦克风")?;
-        Ok(Self {
-            stream,
-            samples,
-            rate,
-            level,
-            failed,
-            since: Instant::now(),
-        })
-    }
-    pub fn level(&self) -> u32 {
-        self.level.load(Relaxed)
-    }
-    pub fn failed(&self) -> bool {
-        self.failed.load(Acquire)
-    }
-    pub fn finish(self) -> Result<Vec<f32>, String> {
-        drop(self.stream);
-        if self.failed.load(Acquire) {
-            return Err("麦克风已断开".into());
-        }
-        let data = self.samples.lock().map_err(|_| "无法读取录音")?;
-        Ok(resample(&data, self.rate, 16000))
-    }
-}
-
 pub fn play(
     data: Vec<f32>,
     rate: u32,

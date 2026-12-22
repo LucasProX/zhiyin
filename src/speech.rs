@@ -127,7 +127,6 @@ pub fn translate_while(samples: &[f32], active: impl Fn() -> bool) -> Result<Str
     infer(samples, active, "zh", true)
 }
 
-#[cfg(feature = "universal")]
 pub(crate) fn english_pivot(
     samples: &[f32],
     language: &str,
@@ -135,20 +134,17 @@ pub(crate) fn english_pivot(
 ) -> Result<String, String> {
     match language {
         "zh" => translate_while(samples, active),
-        "es" | "en" => infer(samples, active, language, true),
+        code if crate::catalog::input(code) => infer(samples, active, code, true),
         _ => Err("不支持这种输入语言".into()),
     }
 }
 
-#[cfg(feature = "universal")]
 pub(crate) fn readback(samples: &[f32]) -> Result<String, String> {
     verify_english(samples, || true)
 }
-#[cfg(feature = "universal")]
 pub(crate) fn verify_english(samples: &[f32], active: impl Fn() -> bool) -> Result<String, String> {
     verify_spoken(samples, "en", active)
 }
-#[cfg(feature = "universal")]
 pub(crate) fn verify_spoken(
     samples: &[f32],
     lang: &str,
@@ -179,10 +175,13 @@ fn infer(
     let ctx = (samples.len().div_ceil(320) + 108)
         .next_multiple_of(16)
         .min(1500);
+    // Very short Russian calls otherwise lose initial words or repeat a
+    // sentence. Keep the larger window local to that input language.
+    let ctx = if language == "ru" { ctx.max(512) } else { ctx };
     let threads = thread::available_parallelism().map_or(4, |n| n.get().clamp(1, 6));
     let mut command = Command::new(dir.join(CLI));
     // The verification pass must transcribe in the actual output language.
-    if use_vad && matches!(language, "zh" | "es") {
+    if use_vad && language != "en" {
         command.arg("--translate");
     }
     command

@@ -6,16 +6,34 @@
 pwsh -NoProfile -File .\tools\build-distribution.ps1
 ```
 
-公开预览版的文件名是 `dist/windows/zhiyin-0.2.0-windows-x64.msi`。程序按用户安装到 `%LOCALAPPDATA%\Programs\zhiyin`，同时创建开始菜单快捷方式。MSI 使用标准 Windows Installer 操作，不注册音频组件、驱动、证书或后台服务。未签名。卸载会保留用户设置、下载的组件、样音和原有的麦克风音效。
+生成的正式版为 `dist/windows/zhiyin-1.0.0-windows-x64.msi`，同目录的 `.msi.sha256` 文件记录校验值。应用按用户安装到 `%LOCALAPPDATA%\Programs\zhiyin`，开始菜单中会出现 **zhiyin**。MSI 尚未签名。关闭正在运行的旧版再升级。卸载后保留个人偏好、下载的语音组件、加密样音及单独安装的 VB-CABLE。
 
-## 预览版组成
+## 在游戏和聊天软件中使用
 
-- `zhiyin.exe`、配套的只读设备助手和独立兼容性检查器。
-- Whisper、Silero VAD、SenseVoice、英语及西班牙语 Pocket TTS、中文及西班牙语文字模型、Python 嵌入运行时、SentencePiece 及随附许可。
-- 预览包不内嵌微软 VC++ 运行库、CTranslate2 原生扩展及其依赖，也不内嵌 Piper 的西语音色和 eSpeak 数据。VC++ x64 运行库通过[微软官方安装程序](https://aka.ms/vs/17/release/vc_redist.x64.exe)提供。首次需要时在软件里确认下载 CTranslate2 或西语语音组件，下载文件按固定摘要复核。见[语言包清单](../../src/packs.rs)和[翻译脚本](../../src/translate_local.py)。
+1. 从开始菜单打开知音。无需任何虚拟设备就能用「本机试听」。
+2. 要把译音送给其他应用，电脑需先安装 [VB-CABLE](https://vb-audio.com/Cable/)。这部分由用户从厂商官网下载，安装驱动需要管理员确认。按厂商说明完成安装及必要的重启。检查 Windows 默认的麦克风和扬声器仍为原来的设备。
+3. 点「开启翻译」，知音自动连接虚拟麦克风。在 Steam、游戏或通话软件的**输入设备**里选 **CABLE Output (VB-Audio Virtual Cable)**。扬声器或耳机仍用原来的设备。CABLE Input 是知音送入音频的播放端。
+4. 平时传原声，按住翻译键说话，松开后才发送译音。录语音消息或使用游戏按键发言时，请把录音或发言通道保持到译音结束。目标软件如果仍然选择实体麦克风，就会收到原声。
+5. 停止翻译或退出知音后，CABLE Output 不再收到知音的音频。需要直接通话时，在目标软件中选回原麦克风。
+
+## 安装包内容
+
+- `zhiyin.exe`、Whisper、Silero VAD、SenseVoice、英语和西班牙语 Pocket TTS、中文和西班牙语文字模型、Python 嵌入运行时、SentencePiece 及随附许可。
+- 需要系统提供 WebView2 和 [Visual C++ x64 运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。可选翻译和语音组件在首次选择目标语言后确认下载。额外的本人音色模型由用户点击开关后确认下载。文件按固定摘要复核。详见[语言支持表](../../src/catalog.rs)和[语言包清单](../../src/packs.rs)。
+- 安装包只使用标准 Windows Installer 操作，不安装 VB-CABLE、实体麦克风音效、设备助手、后台服务或证书，不改变系统默认音频设备。旧版实体麦克风方案见[技术归档](../../notes/实体麦克风方案归档.md)。
 
 ## 验收范围
 
-构建入口核对 [Engine.sha256](Engine.sha256)，只复制清单内文件，运行时文件和应用程序目录分离。展开安装包时使用 Windows Installer 管理映像，逐一核对所有文件。测试借用临时目录中的配套组件模拟下载后的状态，不使用真人样音。合成样例和只读设备枚举不能证明游戏内送音可用。升级、卸载和全新机器的语音设备还需单独验收。
+构建时使用 `distribution` 功能集生成主程序和 Rust 依赖声明。添加 `-BuildOnly` 可以先生成 `target/distribution/zhiyin.exe`，然后单独打包。
 
-开发用完整离线包仍可通过 `package-adaptive.ps1` 生成，不作为公开预览版上传。该选项需要受支持的 VC++ 运行库来源，见[再分发说明](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files?view=msvc-170)。构建时可传入 `-RedistFolder` 指定目录。
+```powershell
+pwsh -NoProfile -File .\tools\package-adaptive.ps1 -Source distribution -PublicPreview -CheckAdminImage
+```
+
+脚本按 [Engine.sha256](Engine.sha256) 核对引擎资源，使用 Windows Installer 管理映像展开 MSI，复核文件数和每个文件的摘要，不执行安装。所有诊断在临时用户数据目录运行，不开麦、不播放、不要求安装 VB-CABLE。双向中西语测试在临时目录放入相应的可选组件。测试用的组件及样音不会进入安装包。
+
+- `zhiyin.exe --check-virtual` 核对虚拟麦克风模式、引擎和虚拟线是否可用。未安装 VB-CABLE 时允许本机试听。
+- `zhiyin.exe --check-catalog` 核对输入语言、输出语言及本人音色支持情况。
+- `--check-languages`、`--check-voice-profile`、`--check-game-voice` 用合成样音检查翻译、音色和游戏术语。
+
+这些检查不覆盖真实通话。实机验收时，在目标程序里用同一条录音依次检查原声、按住时的静音、松键后的译音及发送完成后的原声。

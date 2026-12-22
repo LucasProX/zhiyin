@@ -27,12 +27,15 @@ impl Default for Pair {
 }
 impl Pair {
     pub fn parse(from: &str, to: &str) -> Option<Self> {
-        let code = |s: &str| ["zh", "es", "en"].into_iter().find(|v| *v == s);
+        let code = |s: &str| crate::catalog::find(s).map(|item| item.code);
         let pair = Self {
             from: code(from)?,
             to: code(to)?,
         };
-        (pair.from != pair.to).then_some(pair)
+        (pair.from != pair.to
+            && crate::catalog::input(pair.from)
+            && crate::catalog::output(pair.to))
+        .then_some(pair)
     }
     pub fn ready(self) -> bool {
         if !language_voice::ready(self.to) {
@@ -49,11 +52,13 @@ impl Pair {
             && crate::packs::translation(self.to).is_some()
     }
     pub fn demo(self, active: impl Fn() -> bool) -> Result<Vec<f32>, String> {
-        let text = match self.from {
-            "zh" => return audio::demo(),
-            "es" => "Hay dos personas a la izquierda. Necesito ayuda.",
-            _ => "There are two people on the left. Let's go together.",
-        };
+        if self.from == "zh" {
+            return audio::demo();
+        }
+        let text = crate::catalog::find(self.from)
+            .filter(|item| crate::catalog::output(item.code) && !item.example.is_empty())
+            .ok_or("此输入语言暂无示例，请按住说话")?
+            .example;
         let (pcm, rate) = language_voice::synthesize_while(self.from, text, active)?;
         let mut data = vec![0.; 4000];
         data.extend(audio::resample(&pcm, rate, 16_000));
@@ -71,11 +76,72 @@ impl Pair {
         } else {
             None
         };
-        let english = speech::english_pivot(samples, self.from, &active)?;
+        let mut english = speech::english_pivot(samples, self.from, &active)?;
+        if self.from == "ru" {
+            english = clarify_direction(english);
+        }
         match worker.as_mut() {
             Some(w) => w.translate(&english, active),
             None => Ok(english),
         }
+    }
+}
+
+// Whisper can render a Russian location-first callout as "Left 2 players".
+// Expand only that complete clause. "2 players left" is a remaining count.
+fn clarify_direction(text: String) -> String {
+    let clause = text.split([',', '.', '!', '?', ';']).next().unwrap_or("");
+    let mut words = clause.split_whitespace();
+    let (Some(side), Some(count), Some(unit), None) =
+        (words.next(), words.next(), words.next(), words.next())
+    else {
+        return text;
+    };
+    let direction = match side.to_ascii_lowercase().as_str() {
+        "left" => "left",
+        "right" => "right",
+        _ => return text,
+    };
+    let numeric = matches!(count.parse::<u8>(), Ok(1..=99))
+        || matches!(
+            count.to_ascii_lowercase().as_str(),
+            "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine" | "ten"
+        );
+    if numeric
+        && matches!(
+            unit.to_ascii_lowercase().as_str(),
+            "person"
+                | "people"
+                | "player"
+                | "players"
+                | "enemy"
+                | "enemies"
+                | "man"
+                | "men"
+                | "opponent"
+                | "opponents"
+        )
+    {
+        return format!("On the {direction}, {}", text[side.len()..].trim_start());
+    }
+    text
+}
+
+#[cfg(test)]
+#[test]
+fn russian_directions_keep_counts_and_punctuation() {
+    for (input, expected) in [
+        (
+            "Left 2 people, I need help.",
+            "On the left, 2 people, I need help.",
+        ),
+        ("Right three enemies!", "On the right, three enemies!"),
+        ("Two people left.", "Two people left."),
+        ("Left two people behind.", "Left two people behind."),
+        ("I left 2 players.", "I left 2 players."),
+        ("Left 2 bullets.", "Left 2 bullets."),
+    ] {
+        assert_eq!(clarify_direction(input.into()), expected);
     }
 }
 
@@ -163,15 +229,80 @@ impl Worker {
         Ok(out.to_owned())
     }
 }
-pub(crate) fn check() -> Result<serde_json::Value, String> {
+/// A local diagnostic. Never decrypt the user's sample, play audio, install
+/// packs or capture input. Each installed output goes through its own worker.
+pub(crate) fn check_voices() -> Result<serde_json::Value, String> {
     let mut cases = Vec::new();
-    for (from, to) in [("zh", "es"), ("es", "zh")] {
+    let reference = audio::demo()?;
+    for lang in crate::catalog::ALL
+        .iter()
+        .filter(|lang| crate::catalog::output(lang.code))
+    {
+        let code = lang.code;
+        let personal = crate::catalog::supports_personal(code);
+        let mut row = serde_json::json!({"code":code, "personal":personal});
+        if language_voice::ready(code) {
+            match language_voice::synthesize(code, lang.example) {
+                Ok((pcm, rate)) => {
+                    row["defaultMs"] = serde_json::json!(pcm.len() * 1000 / rate as usize)
+                }
+                Err(e) => row["error"] = serde_json::json!(e),
+            }
+        }
+        if personal && crate::personal::available_for(code) {
+            let result = crate::personal::Pending::prepare_for(code)
+                .and_then(|w| w.render(crate::personal::example(code), &reference, || true));
+            match result {
+                Ok((pcm, rate)) => {
+                    row["personalMs"] = serde_json::json!(pcm.len() * 1000 / rate as usize)
+                }
+                Err(e) => row["personalError"] = serde_json::json!(e),
+            }
+        }
+        cases.push(row);
+    }
+    Ok(
+        serde_json::json!({"captureStarted":false,"playbackStarted":false,"synthetic":true,"cases":cases}),
+    )
+}
+
+pub(crate) fn check(russian: bool) -> Result<serde_json::Value, String> {
+    let mut cases = Vec::new();
+    let mut russian_sample = None;
+    let directions: &[(&str, &str)] = if russian {
+        &[
+            ("zh", "ru"),
+            ("ru", "zh"),
+            ("en", "ru"),
+            ("ru", "en"),
+            ("es", "ru"),
+            ("ru", "es"),
+        ]
+    } else {
+        &[("zh", "es"), ("es", "zh")]
+    };
+    for &(from, to) in directions {
         let pair = Pair::parse(from, to).ok_or(FAILED)?;
         if !pair.ready() {
             return Err(MISSING.into());
         }
-        let data = pair.demo(|| true)?;
+        // Compare all three Russian directions against the same utterance.
+        // Piper varies pronunciation slightly on successive renders.
+        let data = if from == "ru" {
+            if russian_sample.is_none() {
+                russian_sample = Some(pair.demo(|| true)?);
+            }
+            russian_sample.clone().ok_or(FAILED)?
+        } else {
+            pair.demo(|| true)?
+        };
         let text = pair.translate(&data, || true)?;
+        if to == "ru" && !text.chars().any(|c| ('\u{0400}'..='\u{04ff}').contains(&c)) {
+            return Err("示例没有生成俄语译文".into());
+        }
+        if from == "ru" && to == "zh" && !(text.contains('左') && text.contains('帮')) {
+            return Err(format!("俄语示例的方向或求助信息缺失（{text}）"));
+        }
         let (samples, rate) = language_voice::synthesize(to, &text)?;
         if samples.len() < rate as usize / 3 || !samples.iter().any(|x| x.abs() > 0.005) {
             return Err("未生成有效的译音".into());

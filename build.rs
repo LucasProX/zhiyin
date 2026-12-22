@@ -37,16 +37,6 @@ fn icon(size: usize) -> Vec<u8> {
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let path = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    // Pin the exact companion at build time. A plain cargo build still supports
-    // local tests, but will not run an arbitrary adjacent installation helper.
-    println!("cargo:rerun-if-env-changed=LILT_DEVICE_HOST");
-    let pinned = path.join("device-host.bin");
-    if let Some(host) = env::var_os("LILT_DEVICE_HOST") {
-        println!("cargo:rerun-if-changed={}", PathBuf::from(&host).display());
-        fs::copy(host, pinned).expect("copy pinned Lilt device host");
-    } else {
-        fs::write(pinned, []).unwrap();
-    }
     let rgba = icon(64);
     fs::write(path.join("icon.rgba"), &rgba).unwrap();
     if !cfg!(windows) {

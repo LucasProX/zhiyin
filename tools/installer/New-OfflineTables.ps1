@@ -75,8 +75,8 @@ Import-LiltTable Upgrade 'UpgradeCode VersionMin VersionMax Language Attributes 
     "$upgrade;;$Version;;512;;LILTPREVIOUS","$upgrade;$Version;;;2;;LILTNEWER"
 )
 Import-LiltTable LaunchCondition 'Condition Description' 's255 l255' Condition @(
-    'Installed OR (VersionNT64 AND NOT ALLUSERS);请使用当前用户在 64 位 Windows 上安装 Lilt。',
-    'Installed OR NOT LILTNEWER;已安装较新的 Lilt。'
+    'Installed OR (VersionNT64 AND NOT ALLUSERS);请使用当前用户在 64 位 Windows 上安装 zhiyin。',
+    'Installed OR NOT LILTNEWER;已安装较新的 zhiyin。'
 )
 $components=@()
 $registry=@()

@@ -1161,11 +1161,10 @@ dependencies = [
 
 [[package]]
 name = "lilt"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "cpal",
  "hound",
- "lilt-endpoint-core",
  "serde_json",
  "tao",
  "webview2-com",
@@ -1173,10 +1172,6 @@ dependencies = [
  "windows-core 0.62.2",
  "wry",
 ]
-
-[[package]]
-name = "lilt-endpoint-core"
-version = "0.1.0"
 
 [[package]]
 name = "litemap"
