@@ -15,10 +15,10 @@
   menu.onclick = () => expand(!nav.classList.contains('open'));
   document.addEventListener('click', event => {
     if (!menu.contains(event.target)) expand(false);
-    if (!contributors.contains(event.target)) contributors.open = false;
+    if (contributors?.open && !contributors.contains(event.target)) contributors.open = false;
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && contributors.open) {
+    if (event.key === 'Escape' && contributors?.open) {
       contributors.open = false;
       contributors.querySelector('summary').focus();
     }
