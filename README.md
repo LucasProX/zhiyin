@@ -4,7 +4,7 @@
 
 知音是一款 Windows 游戏语音翻译工具。平时队友听到你的原声。按住鼠标侧键说话，松开后，知音把这句话翻译成你选的语言，再通过虚拟麦克风发给队友。识别、翻译和语音合成都在本机完成。
 
-[**下载 Windows x64 安装包**](https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin-1.0.0-windows-x64.msi) · [v1.0.0 发布说明](https://github.com/LucasProX/zhiyin/releases/tag/v1.0.0) · [SHA-256 校验文件](https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin-1.0.0-windows-x64.msi.sha256) · [报告问题](https://github.com/LucasProX/zhiyin/issues)
+[**产品主页与语音试听**](https://lucasprox.github.io/zhiyin/) · [**下载 Windows x64 安装包**](https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin-1.0.0-windows-x64.msi) · [v1.0.0 发布说明](https://github.com/LucasProX/zhiyin/releases/tag/v1.0.0) · [SHA-256 校验文件](https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin-1.0.0-windows-x64.msi.sha256) · [报告问题](https://github.com/LucasProX/zhiyin/issues)
 
 > **首次使用**　只想听翻译效果，打开「本机试听」即可。要把声音发给 Steam、游戏或通话软件，请另装 [VB-CABLE 标准版](https://vb-audio.com/Cable/)，并在需要翻译的应用里选择 **CABLE Output (VB-Audio Virtual Cable)**。知音不会改变 Windows 默认音频设备。
 

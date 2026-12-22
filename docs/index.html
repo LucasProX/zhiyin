@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#faf8f2">
+  <title>知音 zhiyin · 各说各的话，听懂彼此。</title>
+  <meta name="description" content="知音是一款为全球玩家打破语言壁垒的 Windows 语音翻译工具。按住说话，松开发送译音。支持 99 种输入语言、43 种输出语言和 7 种本人音色语言，翻译在本机完成。">
+  <link rel="canonical" href="https://lucasprox.github.io/zhiyin/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:title" content="知音 zhiyin · 各说各的话，听懂彼此。">
+  <meta property="og:description" content="打破全球玩家之间的语言壁垒。为 Windows 游戏语音打造的本地按键翻译工具。">
+  <meta property="og:url" content="https://lucasprox.github.io/zhiyin/">
+  <meta property="og:image" content="https://lucasprox.github.io/zhiyin/assets/share.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="./assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="./assets/serif.woff2">
+  <link rel="preload" as="image" href="./assets/players.webp">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./languages.js" defer></script>
+  <script src="./site.js" defer></script>
+  <script src="./globe.js" defer></script>
+</head>
+<body>
+  <svg class="definitions" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M1 3.5 10.2 2v9.1H1zM11.8 1.8 23 0v11.1H11.8zM1 12.8h9.2v9.1L1 20.4zM11.8 12.8H23V24l-11.2-1.8z"/></symbol>
+    <symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .6C5.6.6.5 5.8.5 12.1c0 5.1 3.3 9.4 7.9 11 .6.1.8-.3.8-.6v-2.2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.4-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.1.1 1.7 1.2 1.7 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.7.4-1.2.7-1.5-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.2-3.1 0 0 1-.3 3.2 1.2a10.8 10.8 0 0 1 5.8 0C17.3 5 18.3 5.3 18.3 5.3c.7 1.6.3 2.8.2 3.1.7.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.1c0 .3.2.7.8.6 4.4-1.6 7.7-5.9 7.7-11C23.7 5.8 18.5.6 12 .6Z"/></symbol>
+    <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25"/><ellipse cx="12" cy="12" rx="4.3" ry="9.25"/><path d="M3 12h18"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4.7c0-1.5 1.2-2 2.4-1.3l12 7.2c1.3.8 1.3 2 0 2.8l-12 7.2c-1.2.7-2.4.2-2.4-1.3z"/></symbol>
+    <symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="burst" viewBox="0 0 32 32"><path d="M16 2v28M2 16h28M6 6l20 20M26 6 6 26" stroke-width="3.3"/></symbol>
+  </svg>
+  <a class="skip" href="#main" data-en="Skip to content">跳至正文</a>
+  <header class="header" id="top">
+    <div class="nav wrap">
+      <a class="brand" href="#top" aria-label="知音 zhiyin"><img alt="" src="./assets/mark.svg" width="38" height="38"><span>知音</span><em>zhiyin</em></a>
+      <nav id="navlinks" aria-label="站点导航">
+        <a href="#features" data-en="Features">产品亮点</a>
+        <a href="#languages" data-en="Languages">支持语言</a>
+        <a href="#start" data-en="Get started">快速上手</a>
+        <a href="#faq" data-en="FAQ">常见问题</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="locale" type="button" aria-label="Switch to English"><svg><use href="#globe"/></svg><span>EN</span></button>
+        <span class="sep"></span>
+        <a class="git" href="https://github.com/LucasProX/zhiyin" target="_blank" rel="noopener" aria-label="GitHub"><svg><use href="#github"/></svg><span>GitHub</span><svg class="small"><use href="#out"/></svg></a>
+        <button id="menu" aria-expanded="false" aria-controls="navlinks" aria-label="菜单"><i></i><i></i></button>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="headline">
+      <div class="intro">
+        <a class="release" href="https://github.com/LucasProX/zhiyin/releases/tag/v1.0.0" target="_blank" rel="noopener"><i></i><span data-en="v1.0.0 is here">v1.0.0 正式发布</span><svg><use href="#arrow"/></svg></a>
+        <h1 id="headline"><span class="phrase" data-en="Speak your language.">各说各的话，</span><span class="accent"><span data-en="Play together.">听懂彼此。</span><svg class="swash" viewBox="0 0 400 27" preserveAspectRatio="none" aria-hidden="true"><path d="M4 22C92 2 258 1 393 16C252 6 141 6 60 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.6"/></svg></span></h1>
+        <p class="lead"><span data-en="Hold to speak. Release to send the translation. ">按住侧键说话，松开发送译音。</span><span data-en="Break down language barriers for gamers everywhere.">打破全球玩家之间的语言壁垒。</span></p>
+        <div class="hero-actions">
+          <a class="button primary" href="https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin-1.0.0-windows-x64.msi"><svg><use href="#windows"/></svg><span data-en="Download for Windows">下载 Windows 版</span></a>
+          <button class="button listen" id="demo" aria-pressed="false"><svg><use href="#play"/></svg><span data-en="Hear a demo">试听翻译效果</span></button>
+        </div>
+        <small class="system">Windows 10 / 11 <span>·</span> x64 <span>·</span> 715 MB</small>
+      </div>
+      <div class="scene" id="scene" role="group" aria-label="游戏语音翻译演示">
+        <div class="actor left" aria-hidden="true"></div>
+        <div class="actor right" aria-hidden="true"></div>
+        <div class="scene-center">
+          <div class="bubble from"><span lang="zh-CN">小心左边！</span></div>
+          <div class="bubble to"><span id="translation" lang="en">Watch your left!</span></div>
+          <canvas id="signal" aria-hidden="true"></canvas>
+          <div class="pair">
+            <span data-en="Chinese">中文</span><svg><use href="#arrow"/></svg>
+            <label class="target"><span id="target">英语</span><svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>
+              <select id="language" aria-label="选择试听语言"><option value="en" data-en="English">英语</option><option value="es" data-en="Spanish">西班牙语</option></select>
+            </label>
+          </div>
+          <span id="demo-live" role="status" class="sr-only"></span>
+        </div>
+      </div>
+      <div class="audio-problem" id="audio-problem" role="status" hidden></div>
+    </section>
+    <section id="features" class="section features">
+      <div class="wrap reveal">
+        <div class="eyebrow"><svg><use href="#burst"/></svg><span data-en="Features">产品亮点</span></div>
+        <h2 data-en="Keep your head in the game.">专心玩，放开聊。</h2>
+        <div class="columns">
+          <article><div class="spot mouse"></div><h3 data-en="One button, two ways to talk">按住翻译，平时传原声</h3><p data-en="Hold the mouse side button while speaking. Release to send the translation. Keep talking normally between translations, or use F8 instead.">不按键时，你说什么，队友就听到什么。按住鼠标侧键说话，松开后发送译音。也可以换成 F8。</p></article>
+          <article><div class="spot voice"></div><h3 data-en="Sound more like yourself">用自己的音色说外语</h3><p data-en="Record a single 8–10 second sample of your voice. Use it to personalize speech in seven languages, including English and Spanish.">录一段 8 到 10 秒的样音，就能用接近自己的声音说英语、西班牙语等 7 种语言。</p></article>
+          <article><div class="spot privacy"></div><h3 data-en="Your voice stays on your PC">翻译在本机完成</h3><p data-en="Once the models are installed, recognition, translation and speech synthesis work offline. Everyday speech is never saved by zhiyin.">装好语言组件后，识别、翻译和合成都能离线运行。知音不保存日常发言，个人样音在本机加密存储。</p></article>
+        </div>
+      </div>
+    </section>
+    <section class="section languages" id="languages">
+      <div class="wrap split reveal">
+        <div class="language-copy">
+          <div class="eyebrow"><svg><use href="#burst"/></svg><span data-en="Language support">支持语言</span></div>
+          <h2 data-en="Teammates around the world.">和全世界的队友聊起来。</h2>
+          <p data-en="We built zhiyin so a quick “Watch your left!” could reach a teammate halfway around the world, in a language they understand.">我们做知音的初衷很简单。哪怕队友在地球的另一端，你喊一声「小心左边」，他也能听懂。</p>
+          <dl class="numbers">
+            <div><dt data-en="Input languages">输入语言</dt><dd>99</dd></div>
+            <div><dt data-en="Output languages">输出语言</dt><dd>43</dd></div>
+            <div><dt data-en="Personal voice">支持本人音色</dt><dd>7</dd></div>
+          </dl>
+          <button class="text-link" id="open-list" aria-haspopup="dialog"><span data-en="Explore languages">查看支持的语言</span><svg><use href="#arrow"/></svg></button>
+        </div>
+        <div class="earth-wrap"><canvas id="earth" aria-hidden="true"></canvas></div>
+      </div>
+    </section>
+    <section class="section start" id="start">
+      <div class="wrap split reveal">
+        <div class="start-title">
+          <div class="eyebrow"><svg><use href="#burst"/></svg><span data-en="Get started">快速上手</span></div>
+          <h2 data-en="Three steps to voice chat.">三步，开始对话。</h2>
+          <p data-en="Just curious? Try Local Preview in the app. You can hear a translation without installing a virtual microphone.">想先听听效果？安装知音后直接点「本机试听」，无需安装虚拟麦克风。</p>
+          <a class="button primary" href="https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin-1.0.0-windows-x64.msi"><svg><use href="#windows"/></svg><span data-en="Download for Windows">下载 Windows 版</span></a>
+        </div>
+        <ol class="steps">
+          <li><h3 data-en="Install zhiyin">安装知音</h3><p data-en="Open zhiyin from the Start menu on Windows 10 or 11 x64. Pick both languages, then download any missing components.">在 Windows 10 或 11 x64 上安装知音。从开始菜单打开 zhiyin，选择翻译方向，按提示下载所需组件。</p></li>
+          <li><h3 data-en="Connect a virtual microphone">连接虚拟麦克风</h3><p><span data-en="To send audio into games, install ">要让队友听见译音，先安装 </span><a href="https://vb-audio.com/Cable/" rel="noopener" target="_blank">VB-CABLE <svg><use href="#out"/></svg></a><span data-en=" separately. Run the installer as administrator, restart your PC, then enable translation in zhiyin."> 标准版。按厂商说明以管理员身份安装并重启，然后在知音里点「开启翻译」。</span></p></li>
+          <li><h3 data-en="Choose CABLE Output in your game">在游戏里选择 CABLE Output</h3><p><span data-en="Set the microphone in your game or chat app to ">在游戏或语音软件里，把输入设备选为 </span><strong>CABLE Output (VB-Audio Virtual Cable)</strong><span data-en=". Keep your normal speakers. Hold the mouse side button to talk and release to send.">。耳机或扬声器保持原样。按住侧键说话，松开就能发出译音。</span></p></li>
+        </ol>
+      </div>
+    </section>
+    <section id="faq" class="section faq">
+      <div class="wrap split reveal">
+        <div class="faq-title">
+          <div class="eyebrow"><svg><use href="#burst"/></svg><span data-en="Help">使用帮助</span></div>
+          <h2 data-en="Frequently asked questions">常见问题</h2>
+          <a class="text-link" href="https://github.com/LucasProX/zhiyin/issues" target="_blank" rel="noopener"><span data-en="Ask on GitHub">在 GitHub 上反馈</span><svg><use href="#out"/></svg></a>
+        </div>
+        <div class="answers">
+          <details><summary><span data-en="Will zhiyin work with my game?">我的游戏能用知音吗？</span><svg><use href="#plus"/></svg></summary><p data-en="Your game or chat app needs to accept CABLE Output as its recording device. An app that records the physical mic directly will hear your original voice. Check Microphone Status in zhiyin to see which apps are using the cable.">游戏或语音软件需要允许你选择 CABLE Output 作为麦克风。直接录制实体麦克风的程序仍会听到原声。开启后可在知音的「麦克风状态」里查看哪些应用正在用虚拟麦克风。</p></details>
+          <details><summary><span data-en="When does my teammate hear the translation?">松开侧键后，什么时候能听到译音？</span><svg><use href="#plus"/></svg></summary><p data-en="After you release the key, zhiyin translates and synthesizes the sentence. Timing depends on your PC, sentence length and voice. Keep voice messages recording until playback finishes. For push-to-talk games you can configure a separate game key in zhiyin.">松开翻译键后，知音才开始翻译和合成。耗时取决于电脑配置、句子长度和音色。每句最长 15 秒。发语音消息时，等译音发完再停止录音。按键发言的游戏可以在「语音与发言」里另设发言键。</p></details>
+          <details><summary><span data-en="Does every language support my voice?">每种语言都能用本人音色吗？</span><svg><use href="#plus"/></svg></summary><p data-en="English, Spanish, French, German, Italian, Portuguese and Dutch can share one sample. Other languages use a default voice. Japanese, Hebrew and Malay output need the corresponding Windows system voices. Translation and speech quality vary by language.">英语、西班牙语、法语、德语、意大利语、葡萄牙语和荷兰语能共用一份样音。其他目标语言直接使用默认音色。日语、希伯来语和马来语输出需要相应的 Windows 系统语音。不同语言的翻译与发音效果会有差异。</p></details>
+          <details><summary><span data-en="Why is the mic silent after I quit?">关闭知音后，为什么队友听不到我了？</span><svg><use href="#plus"/></svg></summary><p data-en="When you quit or disable translation, zhiyin stops feeding the virtual microphone. Switch back to your physical microphone in the receiving app, or leave translation enabled and speak without holding the key.">退出知音或关闭翻译后，知音会停止给虚拟麦克风送音。请在游戏或聊天软件里切回原麦克风，或者保持知音开启，不按翻译键正常说话。</p></details>
+          <details><summary><span data-en="What does my PC need?">安装前需要准备什么？</span><svg><use href="#plus"/></svg></summary><p><span data-en="Windows 10 or 11 x64, ">需 Windows 10 或 11 x64、</span><a href="https://developer.microsoft.com/microsoft-edge/webview2/">WebView2</a><span data-en=" and the "> 和 </span><a href="https://aka.ms/vs/17/release/vc_redist.x64.exe" data-en="Visual C++ x64 runtime">Visual C++ x64 运行库</a><span data-en=". The installer is unsigned. Download the MSI from GitHub and check its ">。安装包尚未签名，建议从 GitHub 下载并核对 </span><a href="https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin-1.0.0-windows-x64.msi.sha256">SHA-256</a><span data-en=". The samples on this page are pre-recorded synthetic speech. No microphone access is required.">。本页试听使用预录合成语音，不会打开你的麦克风。</span></p></details>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer><div class="wrap">
+    <a class="brand" href="#top"><img src="./assets/mark.svg" alt="" width="34" height="34"><span>知音</span><em>zhiyin</em></a>
+    <p data-en="Built to break down language barriers for gamers everywhere.">为了打破全球玩家之间的语言壁垒。</p>
+    <div><a href="https://github.com/LucasProX/zhiyin/blob/v1.0.0/LICENSE" data-en="Noncommercial license">非商业使用许可</a><a href="https://github.com/LucasProX/zhiyin/releases" data-en="Releases">版本记录</a><a href="#top" class="up" aria-label="返回顶部"><svg><use href="#arrow"/></svg></a></div>
+  </div></footer>
+  <dialog id="catalog" aria-labelledby="catalog-title">
+    <div class="dialog-top"><h2 id="catalog-title" data-en="Languages">支持语言</h2><button id="close-list" aria-label="关闭"><svg><use href="#plus"/></svg></button></div>
+    <label class="searchbox"><svg><use href="#search"/></svg><input type="search" autocomplete="off" id="search-input" placeholder="输入中文名、当地名称或语言代码" aria-label="搜索语言"></label>
+    <div class="filters"><button data-filter="input" aria-pressed="false" data-en="Input">输入语言</button><button data-filter="output" aria-pressed="true" data-en="Output">输出语言</button><button data-filter="personal" aria-pressed="false" data-en="Personal voice">本人音色</button><span role="status" id="count"></span></div>
+    <ul id="results"></ul>
+    <small data-en="The personal voice option depends on the output language. Some voices need a separate download.">本人音色取决于输出语言。部分语音需要单独下载。</small>
+  </dialog>
+</body>
+</html>
