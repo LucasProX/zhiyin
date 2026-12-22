@@ -7,6 +7,7 @@
   let english = false;
   const t = (zh, en) => english ? en : zh;
   const nav = $('#navlinks'), menu = $('#menu');
+  const contributors = $('#contributors');
   function expand(open) {
     menu.setAttribute('aria-expanded', String(open));
     nav.classList.toggle('open', open);
@@ -14,8 +15,13 @@
   menu.onclick = () => expand(!nav.classList.contains('open'));
   document.addEventListener('click', event => {
     if (!menu.contains(event.target)) expand(false);
+    if (!contributors.contains(event.target)) contributors.open = false;
   });
   document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && contributors.open) {
+      contributors.open = false;
+      contributors.querySelector('summary').focus();
+    }
     if (event.key === 'Escape' && nav.classList.contains('open')) {
       expand(false);
       menu.focus();

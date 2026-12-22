@@ -164,6 +164,15 @@ footer .wrap{padding:38px 0}
 footer p,footer .wrap>div{color:var(--muted);font-size:14px}
 footer .brand span{font-size:23px}
 footer .brand em{font-size:19px}
+.credits{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:-14px;padding-bottom:18px;font-size:12px;color:#706e68}
+.credits strong{font-weight:600;letter-spacing:.05em}
+#contributors{position:relative;border:0}
+#contributors summary{padding:10px 0;font:inherit;gap:3px;text-decoration:underline;text-decoration-color:#c4bfb6;text-underline-offset:3px}
+#contributors summary svg{width:13px;height:13px}
+#contributors[open] summary svg{transform:rotate(180deg)}
+#contributors ul{position:absolute;z-index:2;right:0;bottom:100%;min-width:128px;list-style:none;padding:7px 15px;background:var(--paper);border:1px solid var(--line);border-radius:13px;box-shadow:0 5px 20px #39251414;animation:up .24s var(--ease)}
+#contributors li{display:flex;align-items:center;gap:10px;padding:6px 0;color:var(--ink);font-size:15px}
+#contributors li svg{color:var(--red)}
 .up{transform:rotate(-90deg);width:34px;height:34px;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%}
 .up svg{width:18px;height:18px}
 html:has(dialog[open]){overflow:hidden}
