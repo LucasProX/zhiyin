@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>zhiyin</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="power" viewBox="0 0 24 24"><path d="M12 2.8v9.1m-5.9-6a9 9 0 1 0 11.8 0"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="M4 6h6m5 0h5M4 12h2m5 0h9M4 18h10m5 0h1"/><circle cx="12.5" cy="6" r="2.3"/><circle cx="8.5" cy="12" r="2.3"/><circle cx="16.5" cy="18" r="2.3"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-6-6 6 6-6 6"/></symbol>
+<symbol id="swap" viewBox="0 0 24 24"><path d="M3 8h17l-4-4M21 16H4l4 4"/></symbol>
+<symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="mic" viewBox="0 0 24 24"><rect x="8.4" y="2.4" height="12.1" width="7.2" rx="3.6"/><path d="M5 10.5a7 7 0 0 0 14 0M12 18v3.5M9 21.5h6"/></symbol>
+<symbol id="phones" viewBox="0 0 24 24"><path d="M3.2 15v-3.2a8.8 8.8 0 0 1 17.6 0V15"/><rect x="3.2" y="12.3" width="4.8" height="8.5" rx="2"/><rect x="16" y="12.3" width="4.8" height="8.5" rx="2"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v1.6"/></symbol>
+<symbol id="x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M7 5a1 1 0 0 1 1.6-.9L20 11a1.2 1.2 0 0 1 0 2L8.6 20A1 1 0 0 1 7 19Z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5 11-11"/></symbol>
+<symbol id="pad" viewBox="0 0 24 24"><path d="M4 7c1-3 4-3 8-2s7-1 8 2c1.5 4 4 12.4.7 12.4-2 0-3.3-2.3-5.2-4H8.4c-1.9 1.7-3.2 4-5.2 4C0 19.4 2.5 11 4 7Z"/><path d="M5.5 10.5h4m-2-2v4m8-1h.1m2.4-2.3h.1"/></symbol>
+<symbol id="talk" viewBox="0 0 24 24"><path d="M4 10v4m4-8v12m4-15v18m4-13v8m4-6v4"/></symbol>
+<symbol id="voiceIcon" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 19.4c.3-3.5 2.5-5.4 6.2-5.4s5.9 1.9 6.2 5.4m.7-13.1a5 5 0 0 1 0 6.1m3-8.5a8.4 8.4 0 0 1 0 10.9"/></symbol>
+</defs></svg>
+<main id="app" data-mode="off" data-phase="idle">
+<header id="titlebar">
+ <div id="lights">
+ <button id="close" aria-label="退出" title="退出 zhiyin"><b>×</b></button>
+ <button id="minimize" aria-label="最小化到系统托盘" title="最小化到系统托盘"><b>−</b></button>
+ <button id="compact" aria-label="切换迷你窗口" title="迷你窗口 · 置顶"><b>↗</b></button>
+ </div>
+ <span class="brand">zhiyin</span>
+ <button class="settings" id="settings" disabled title="偏好设置" aria-label="偏好设置"><svg><use href="#gear"/></svg></button>
+</header>
+<div id="hero" aria-hidden="true">
+ <div class="haze"></div><canvas id="ribbons" width="856" height="454"></canvas>
+ <div class="float"><div class="aura"></div><div class="orb"><div class="swirl"></div><div class="rim"></div><div class="shine"></div>
+  <div id="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+ </div></div>
+</div>
+<div id="caption"><h1 id="headline">正在检查麦克风</h1>
+ <div class="pair" id="fixedPair"><span>中文</span><svg><use href="#arrow"/></svg><span>英语</span></div>
+ <div class="pair languages" id="languages" role="group" aria-label="翻译方向" hidden>
+  <label><span>说</span><select id="languageFrom" aria-label="说什么语言" title="说什么语言"></select><svg aria-hidden="true"><use href="#next"/></svg></label>
+  <button id="swapLanguages" title="交换翻译方向" aria-label="交换翻译方向"><svg><use href="#swap"/></svg></button>
+  <label><span>译成</span><select id="languageTo" aria-label="翻成什么语言" title="翻成什么语言"></select><svg aria-hidden="true"><use href="#next"/></svg></label>
+ </div>
+</div>
+<div id="controls" inert>
+ <button class="primary" id="toggle"><svg><use href="#power"/></svg><span>开启翻译</span></button>
+ <div class="group">
+ <div class="row voiceRow" hidden>
+  <i class="badge teal"><svg><use href="#voiceIcon"/></svg></i>
+  <div class="voiceCopy"><span id="voiceLabel">本人音色</span><small id="voiceStatus" role="status" aria-atomic="true"></small></div>
+  <button id="voiceSwitch" role="switch" aria-checked="false" aria-labelledby="voiceLabel" aria-describedby="voiceStatus"><i class="switchTrack" aria-hidden="true"></i></button>
+ </div>
+ <button id="shortcut" class="row"><i class="badge blue"><svg><use href="#mic"/></svg></i><span>按住翻译</span><span class="key">鼠标侧键 4</span><svg class="chev"><use href="#next"/></svg></button>
+ <button id="try" class="row"><i class="badge violet"><svg><use href="#phones"/></svg></i><span id="testLabel">本机试听</span><span class="spacer" id="clientHint"></span><svg class="chev"><use href="#next"/></svg></button>
+ </div>
+</div>
+<footer><svg><use href="#lock"/></svg><span id="foot">本地处理，录音不保存</span><button id="packCurrent" hidden></button></footer>
+<div id="mini"><svg class="miniIcon"><use href="#talk"/></svg><div class="miniCopy"><strong id="miniStatus">翻译已关闭</strong><small id="miniPair" hidden></small></div><button class="primary" id="miniPower" disabled aria-label="开启或关闭翻译"><svg><use href="#power"/></svg></button></div>
+<div id="veil" hidden></div>
+<section class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+ <div class="cap"><h2 id="sheetTitle"></h2><button id="back" title="返回" aria-label="返回"><svg><use href="#x"/></svg></button></div>
+ <div class="pane" id="keys" hidden><p id="keyGuide">在任意窗口按住按键说中文，松开后发送英语。平时麦克风照常传出原声。</p>
+ <div class="options"><button data-key="5">鼠标侧键 4 <small>后侧键</small></button><button data-key="6">鼠标侧键 5 <small>前侧键</small></button><button data-key="119">F8 <small>键盘</small></button></div></div>
+ <div class="pane" id="prefs" hidden>
+ <div class="options"><div><span>离线引擎</span><small id="model"></small></div><div><span>输入</span><small id="device"></small></div>
+ <div><span>本机播放</span><small id="player"></small></div>
+ <div id="fixedVoice"><span>输出语音</span><small>系统英语音色</small></div>
+ <button id="openOutput" hidden><span>语音与发言</span><small id="outputSummary"></small><svg class="chev"><use href="#next"/></svg></button>
+ <button id="openProfile" hidden><span>我的音色</span><small id="profileSummary"></small><svg class="chev"><use href="#next"/></svg></button>
+ <button id="manage" hidden><span>设备检测与适配</span><small>查看详情</small><svg class="chev"><use href="#next"/></svg></button>
+ <button id="connection">麦克风状态<small id="connectLabel"></small><svg class="chev"><use href="#next"/></svg></button>
+ </div>
+ <p id="privacyGuide">开启后，zhiyin 持续读取麦克风以传递原声。只有按住时的语音会在本机翻译，不保存录音。关闭或退出会还原默认输入。</p><div class="version" id="version">zhiyin &nbsp; 0.2.0 &nbsp; · &nbsp; Windows 11</div></div>
+ <div class="pane" id="output" hidden>
+  <h3 id="outputHeading">英语音色</h3>
+  <div class="options voiceOptions" id="voiceChoices" role="group" aria-labelledby="outputHeading">
+   <button data-voice="system"><i class="badge blue"><svg><use href="#talk"/></svg></i><span id="baseVoiceName">系统音色</span><small id="baseVoiceInfo">响应更快</small></button>
+   <button data-voice="personal"><i class="badge teal"><svg><use href="#voiceIcon"/></svg></i><span>本人音色</span><small id="voiceReady">录制样音</small></button>
+  </div>
+  <div class="options" id="localVoice" hidden><div><i class="badge teal"><svg><use href="#talk"/></svg></i><span></span><small>本机合成</small></div></div>
+  <p id="voiceHelp"></p>
+  <h3>游戏语音</h3>
+  <div class="options">
+   <label for="gameKey">游戏发言键<select id="gameKey" aria-describedby="pttHelp">
+    <option value="off">自动发送</option><option>V</option><option>C</option><option>T</option><option>K</option><option>B</option><option>X</option><option>CapsLock</option>
+   </select></label>
+   <button id="terms" role="switch" aria-checked="false"><span>游戏术语</span><small>中文报点</small><i class="switchTrack" aria-hidden="true"></i></button>
+  </div>
+  <p id="pttHelp"></p>
+  <div id="outputError" role="alert" hidden></div>
+  <button id="outputDone" class="primary">完成</button>
+ </div>
+ <div class="pane" id="enroll" hidden>
+  <div id="profileHero">
+   <div class="profileEmblem"><svg><use id="profileIcon" href="#voiceIcon"/></svg></div>
+   <strong id="profileStep" role="status"></strong>
+   <span id="profileDetail"></span>
+  </div>
+  <div id="recordCard">
+   <div class="promptCaption"><span>请用平时说话的语气朗读</span><span id="profileTime">0.0 / 10 秒</span></div>
+   <div class="reading">今天的天气真不错。等我们在桥边集合，就一起去山顶看看，路上记得互相照应。</div>
+   <div id="profileWave" aria-hidden="true"></div>
+   <div id="profileDevice"><svg><use href="#mic"/></svg><span></span></div>
+  </div>
+  <div id="profileReview" hidden>
+   <div class="exampleLine" id="profileExample"></div>
+   <div class="listenButtons">
+    <button id="listenRaw"><svg><use href="#play"/></svg><span>听原声</span></button>
+    <button id="listenEnglish"><svg><use href="#play"/></svg><span>听英文效果</span></button>
+   </div>
+  </div>
+  <p id="profilePrivacy"></p>
+  <div id="profileAlert" role="alert" hidden></div>
+  <button id="profileMain" class="primary"><svg><use href="#mic"/></svg><span>开始录制</span></button>
+  <div id="profileOptions">
+   <button id="profileRetry" class="text" hidden>重新录制</button>
+   <button id="profileDelete" class="text" hidden>删除样音</button>
+   <button id="profileCancel" class="text">稍后再说</button>
+  </div>
+ </div>
+ <div class="pane" id="repair" hidden>
+ <div class="notice"><i class="badge blue"><svg><use href="#phones"/></svg></i><div><strong>Windows 正在使用虚拟线</strong><p id="repairHelp"></p></div></div>
+ <div id="choices" class="options"></div>
+ <p id="repairNote">只会更改指向 VB-CABLE 的系统默认项，其他设备保持不变。</p>
+ <button class="primary" id="restore">恢复并开启翻译</button>
+ <button class="text" id="noChange">保持当前设置</button>
+ </div>
+ <div class="pane" id="setup" hidden>
+ <div class="notice"><i class="badge blue"><svg><use href="#mic"/></svg></i><div><strong id="cableTitle"></strong><p id="cableHint"></p></div></div>
+ <p id="cableDetail"></p>
+ <button class="primary" id="install">打开官方安装程序</button>
+ <button class="text" id="local">先在本机试听</button>
+ </div>
+ <div class="pane" id="test" hidden>
+ <p class="privacy" id="trialGuide">只在本机播放，不送入虚拟麦克风</p>
+ <div class="row voiceRow" hidden>
+  <i class="badge teal"><svg><use href="#voiceIcon"/></svg></i>
+  <div class="voiceCopy"><span id="trialVoiceLabel">本人音色</span><small id="trialVoiceStatus" role="status" aria-atomic="true"></small></div>
+  <button id="trialVoiceSwitch" role="switch" aria-checked="false" aria-labelledby="trialVoiceLabel" aria-describedby="trialVoiceStatus"><i class="switchTrack" aria-hidden="true"></i></button>
+ </div>
+ <div class="testBox"><div id="boxMode">按住下方按钮说中文</div><div id="transcript">松开后，这里会显示英语译文。</div><div id="meter"></div></div>
+ <button id="hold" class="primary"><svg><use href="#mic"/></svg><span>按住说话</span></button>
+ <button id="sample" class="text"><svg><use href="#play"/></svg><span>试听示例</span></button>
+ </div>
+ <div class="pane" id="inputs" hidden>
+ <div id="inputRows" class="options" aria-live="polite"></div>
+ <p id="inputHelp"></p>
+ <button id="manageInputs" class="primary">设备检测与适配</button>
+ <button id="inputsBack" class="text">返回麦克风状态</button>
+ <button id="refreshInputs" class="text">刷新设备</button>
+ </div>
+ <div class="pane" id="devices" hidden>
+ <div class="deviceHero" id="deviceHero" role="status" aria-live="polite"><i><svg><use id="deviceIcon" href="#mic"/></svg></i>
+ <div><strong id="deviceTitle">正在检查设备</strong><span id="deviceHint">保留游戏和系统的输入选择</span></div></div>
+ <div class="options" id="hardwareRows"></div>
+ <p id="deviceGuide"></p>
+ <button class="primary" id="devicePrimary" disabled>检查麦克风</button>
+ <div id="deviceSecondary"><button class="text" id="deviceVerify">检测已接入设备</button><button class="text" id="deviceRefresh">重新扫描</button><button class="text" id="deviceRestore">撤销适配</button></div>
+ </div>
+ <div class="pane" id="live" hidden>
+ <div class="options">
+ <div><span>声音来源</span><small id="liveSource"></small></div>
+ <div id="routeRow"><span id="routeLabel">默认输入</span><small id="routeValue">CABLE Output</small></div>
+ <button id="inspectInputs" hidden><span>接入范围</span><small id="attachedCount"></small><svg class="chev"><use href="#next"/></svg></button>
+ <div><span id="sessionLabel">正在接收</span><small id="listeners"></small></div>
+ </div>
+ <div id="liveWarning" role="alert" hidden></div>
+ <div class="testBox latest"><div id="liveState"></div><div id="liveText"></div><div id="liveVoice" role="status" hidden></div></div>
+ <p id="liveGuide"></p>
+ <button id="liveOff" class="primary">关闭翻译</button>
+ </div>
+</section>
+</main>
+<dialog id="packDialog" aria-labelledby="packTitle" aria-describedby="packHint packParts packSize">
+ <div class="packEmblem" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></div>
+ <h2 id="packTitle"></h2>
+ <p id="packHint"></p>
+ <div class="packFiles">
+  <div><span id="packParts"></span><span id="packSize"></span></div>
+  <div id="packProgress" hidden><progress id="packBar" max="100" value="0" aria-label="下载进度"></progress><span id="packPercent"></span></div>
+ </div>
+ <p id="packMessage" role="status" aria-atomic="true" hidden></p>
+ <div class="packActions">
+  <button id="packCancel">稍后再说</button>
+  <button id="packInstall" class="primary">下载并安装</button>
+ </div>
+</dialog>
+<script>window.onerror=function(){document.getElementById('foot').textContent='界面载入异常，请重新打开 zhiyin'}</script>
+<script>/*SCRIPT*/</script>
+</body></html>

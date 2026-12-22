@@ -1,0 +1,25 @@
+# Called from the project root by both distributions.
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Folder,[switch]$Pilot)
+$ErrorActionPreference='Stop'
+$flags=if ($Pilot) { @('--features','star-pilot','--offline') } else { @() }
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\LICENSE') -Destination $Folder -Force
+$notices = Join-Path $folder 'ThirdPartyNotices.txt'
+$runtimeIds = (& cargo tree @flags --locked --target x86_64-pc-windows-msvc --edges normal --prefix none --format '{p}' | ForEach-Object {$_ -replace ' \(\*\)$',''} | Sort-Object -Unique)
+if ($LASTEXITCODE -ne 0) {throw 'Could not enumerate dependencies'}
+$meta = & cargo metadata @flags --locked --filter-platform x86_64-pc-windows-msvc --format-version 1 | ConvertFrom-Json -Depth 90
+if ($LASTEXITCODE -ne 0) {throw 'Could not read dependency notices'}
+$content = [Text.StringBuilder]::new()
+[void]$content.AppendLine("zhiyin 0.2.0 · Rust components and licenses")
+foreach ($pkg in $meta.packages | Sort-Object name,version) {
+    $id = "$($pkg.name) v$($pkg.version)"
+    if ($pkg.name -in @('lilt','lilt-endpoint-core') -or $id -notin $runtimeIds) {continue}
+    [void]$content.AppendLine("`r`n============================================================")
+    [void]$content.AppendLine("$id   $($pkg.license)")
+    [void]$content.AppendLine("https://crates.io/crates/$($pkg.name)/$($pkg.version)")
+    $base = Split-Path -Parent $pkg.manifest_path
+    foreach ($doc in Get-ChildItem -LiteralPath $base -File | Where-Object { $_.Name -match '^(LICENSE|NOTICE|COPYING|LICENCE)(\.|-|_|$)' -and $_.Extension -ne '.spdx' }) {
+        [void]$content.AppendLine([IO.File]::ReadAllText($doc.FullName))
+    }
+}
+[IO.File]::WriteAllText($notices, $content.ToString())

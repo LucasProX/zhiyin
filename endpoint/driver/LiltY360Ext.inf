@@ -1,0 +1,51 @@
+; Development candidate. Never install an unsigned or untested package.
+[Version]
+Signature="$Windows NT$"
+Class=Extension
+ClassGuid={E2F84CE7-8EFA-411C-AA69-97454CA4CB57}
+ExtensionId={1048A388-F340-499B-9A3E-A8D4DC61BEFD}
+Provider=%Provider%
+CatalogFile=LiltY360Ext.cat
+DriverVer=06/01/2026,0.3.0.2
+PnpLockdown=1
+
+[Manufacturer]
+%Provider%=Models,NTamd64.10.0...26100
+
+[Models.NTamd64.10.0...26100]
+%Description%=Y360,USB\VID_0D8C&PID_0012&REV_0100&MI_00
+
+[Y360.NT]
+
+[Y360.NT.Components]
+AddComponent=LiltCaptureMfx,,LiltComponent
+
+[LiltComponent]
+ComponentIDs=VEN_LILT&CID_Y360_CAPTURE_MFX
+Description=%ApoName%
+
+[Y360.NT.Interfaces]
+AddInterface=%KSCATEGORY_AUDIO%,"GLOBAL",Y360.Mic
+
+[Y360.Mic]
+AddReg=Y360.Mic.Fx
+
+[Y360.Mic.Fx]
+HKR,FX\0,%Association%,,%Mic%
+HKR,FX\0,%ModeEffect%,,%LiltClsid%
+HKR,FX\0,%ModeList%,0x00010000,%Default%,%Communications%,%Speech%,%Media%
+
+[Strings]
+Provider="Lilt"
+Description="Lilt Star Y360 microphone extension"
+ApoName="Lilt Star Y360 capture mode effect"
+KSCATEGORY_AUDIO="{6994AD04-93EF-11D0-A3CC-00A0C9223196}"
+Mic="{DFF21BE1-F70F-11D0-B917-00A0C9223196}"
+Association="{D04E05A6-594B-4FB6-A80D-01AF5EED7D1D},0"
+ModeEffect="{D04E05A6-594B-4FB6-A80D-01AF5EED7D1D},6"
+ModeList="{D3993A3F-99C2-4402-B5EC-A92A0367664B},6"
+LiltClsid="{DC3B55CB-B040-45E3-8707-2BC829D7B1F4}"
+Default="{C18E2F7E-933D-4965-B7D1-1EEF228D2AF3}"
+Communications="{98951333-B9CD-48B1-A0A3-FF40682D73F7}"
+Speech="{FC1CFC9B-B9D6-4CFA-B5E0-4BB2166878B2}"
+Media="{4780004E-7133-41D8-8C74-660DADD2C0EE}"

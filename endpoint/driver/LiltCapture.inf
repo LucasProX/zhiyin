@@ -1,0 +1,58 @@
+; Componentized, device-scoped COM registration. No global class registration.
+[Version]
+Signature="$Windows NT$"
+Class=AudioProcessingObject
+ClassGuid={5989FCE8-9CD0-467D-8A6A-5419E31529D4}
+Provider=%Provider%
+CatalogFile=LiltCapture.cat
+DriverVer=06/01/2026,0.3.0.2
+PnpLockdown=1
+
+[Manufacturer]
+%Provider%=Models,NTamd64.10.0...26100
+
+[Models.NTamd64.10.0...26100]
+%Description%=Capture,SWC\VEN_LILT&CID_Y360_CAPTURE_MFX
+
+[Capture.NT]
+CopyFiles=Capture.Files
+AddReg=Capture.Settings
+
+[Capture.NT.Services]
+AddService=,2
+
+[DestinationDirs]
+Capture.Files=13
+
+[Capture.Files]
+lilt_capture_mfx_2.dll
+
+[SourceDisksNames]
+1=%Disk%
+
+[SourceDisksFiles]
+lilt_capture_mfx_2.dll=1
+
+[Capture.Settings]
+HKR,Classes\CLSID\%LiltClsid%,,,%Friendly%
+HKR,Classes\CLSID\%LiltClsid%\InProcServer32,,0x00020000,%13%\lilt_capture_mfx_2.dll
+HKR,Classes\CLSID\%LiltClsid%\InProcServer32,ThreadingModel,,"Both"
+HKR,AudioEngine\AudioProcessingObjects\%LiltClsid%,FriendlyName,,%Friendly%
+HKR,AudioEngine\AudioProcessingObjects\%LiltClsid%,Copyright,,"Lilt"
+HKR,AudioEngine\AudioProcessingObjects\%LiltClsid%,MajorVersion,0x00010001,1
+HKR,AudioEngine\AudioProcessingObjects\%LiltClsid%,MinorVersion,0x00010001,0
+HKR,AudioEngine\AudioProcessingObjects\%LiltClsid%,Flags,0x00010001,0x0000000f
+HKR,AudioEngine\AudioProcessingObjects\%LiltClsid%,MinInputConnections,0x00010001,1
+HKR,AudioEngine\AudioProcessingObjects\%LiltClsid%,MaxInputConnections,0x00010001,1
+HKR,AudioEngine\AudioProcessingObjects\%LiltClsid%,MinOutputConnections,0x00010001,1
+HKR,AudioEngine\AudioProcessingObjects\%LiltClsid%,MaxOutputConnections,0x00010001,1
+HKR,AudioEngine\AudioProcessingObjects\%LiltClsid%,MaxInstances,0x00010001,0xffffffff
+HKR,AudioEngine\AudioProcessingObjects\%LiltClsid%,NumAPOInterfaces,0x00010001,1
+HKR,AudioEngine\AudioProcessingObjects\%LiltClsid%,APOInterface0,,"{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}"
+
+[Strings]
+Provider="Lilt"
+Description="Lilt Star Y360 capture mode effect"
+Friendly="Lilt Star Y360 Capture MFX"
+Disk="Lilt capture component"
+LiltClsid="{DC3B55CB-B040-45E3-8707-2BC829D7B1F4}"

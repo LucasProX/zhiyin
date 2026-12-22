@@ -1,0 +1,37 @@
+pub(crate) const ES_PINNED: &[(&str, u64, &str)] = &[
+    (
+        "decoder.int8.onnx",
+        22684077,
+        "309EFD11B65C58CD176E554D09241F3E2C9AAABD8CBF74B8F01BDD3EC8F7D8E5",
+    ),
+    (
+        "encoder.onnx",
+        20783791,
+        "59297CC3C56F6BA86F3FA8A5559787EBE3B3908610F6C57233E76CB9F1487ACF",
+    ),
+    (
+        "lm_flow.int8.onnx",
+        9962530,
+        "4CC630A8FC1D28E3B432349E492F5F81696AAB88B1067B5282B15427FDE19EFE",
+    ),
+    (
+        "lm_main.int8.onnx",
+        76341079,
+        "9B020318976E0437BCC78AD0F4A49BF1DE6E6E2193C6B0380398038601F9A270",
+    ),
+    (
+        "text_conditioner.onnx",
+        16388384,
+        "D6B0F7600DED387B6289D2034D937765FB2A9CA63745D83EC98144EFC4EEA3BD",
+    ),
+    (
+        "token_scores.json",
+        125010,
+        "562BC5A4C45ACA4322361F9C5C6126BA8EB715E09121D397D8381B51518FDA6F",
+    ),
+    (
+        "vocab.json",
+        70961,
+        "34CCE5B2A942B69C43F5C8787FE2F9B01E5389C4DBBF69700EE3A10397313E48",
+    ),
+];
