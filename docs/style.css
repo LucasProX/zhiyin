@@ -159,15 +159,14 @@ summary:hover{color:var(--red)}
 .answers details[open] summary svg{transform:rotate(45deg)}
 .answers p{padding:0 20px 25px 0;margin-top:-6px;animation:up .32s var(--ease)}
 footer{border-top:1px solid var(--line)}
-footer .wrap,footer .wrap>div{display:flex;align-items:center;justify-content:space-between;gap:22px}
-footer .wrap{padding:38px 0}
-footer p,footer .wrap>div{color:var(--muted);font-size:14px}
+footer .wrap,.footer-links{display:flex;align-items:center;justify-content:space-between;gap:22px}
+footer .wrap{padding:38px 0;flex-wrap:wrap}
+.credits,.footer-links{color:var(--muted);font-size:14px}
 footer .brand span{font-size:23px}
 footer .brand em{font-size:19px}
-.credits{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0 10px;margin:-14px auto 0;padding:0 12px 18px;font-size:12px;color:#706e68}
-.credits strong{font-weight:600;letter-spacing:.05em}
+.credits{display:flex;align-items:center;justify-content:center;gap:9px;white-space:nowrap}
 #contributors{position:relative;width:max-content}
-#contributors summary{display:flex;align-items:center;list-style:none;padding:10px 0;font:inherit;gap:3px;text-decoration:underline;text-decoration-color:#c4bfb6;text-underline-offset:3px}
+#contributors summary{display:flex;align-items:center;list-style:none;min-height:34px;font:inherit;gap:3px;text-decoration:underline;text-decoration-color:#c4bfb6;text-underline-offset:3px}
 #contributors summary svg{width:13px;height:13px;transition:transform .3s var(--ease)}
 #contributors[open] summary svg{transform:rotate(180deg)}
 #contributors ul{position:absolute;z-index:2;right:0;bottom:100%;min-width:128px;list-style:none;padding:7px 15px;background:var(--paper);border:1px solid var(--line);border-radius:13px;box-shadow:0 5px 20px #39251414;animation:up .24s var(--ease)}
@@ -216,7 +215,7 @@ dialog>small{display:block;padding-top:13px;border-top:1px solid var(--line);fon
  .columns{gap:28px}.columns h3{font-size:20px}.section p{font-size:14px}.spot{width:127px}.section{padding-block:66px}
  .steps li{padding-left:56px}.steps h3{font-size:20px}.numbers dt{font-size:12px}.numbers dd{font-size:39px}.numbers div{padding:0 17px}
  .answers summary{font-size:16px}.faq .split,.start .split{grid-template-columns:.86fr 1.14fr}
- footer .wrap{flex-wrap:wrap}footer p{order:3;flex-basis:100%}
+ .credits{order:3;flex-basis:100%}
 }
 @media(max-width:700px){
  .wrap{width:88%}.nav{display:flex;justify-content:space-between;height:68px}.nav .brand em{display:block}.nav-actions{gap:18px}
@@ -249,7 +248,7 @@ dialog>small{display:block;padding-top:13px;border-top:1px solid var(--line);fon
  .earth-wrap{width:90%;max-width:345px}.languages .split{gap:16px}.languages{padding-bottom:31px}
  .start-title .button{font-size:14px;min-height:47px;margin-top:22px}.steps li{padding-left:49px;padding-bottom:25px}.steps li:before{width:33px;height:33px;font-size:20px;line-height:32px}.steps li:not(:last-child):after{left:17px;top:44px}
  .faq-title .text-link{margin-top:15px}.text-link{font-size:14px}.answers p{font-size:14px}.answers summary{padding:18px 0}
- footer .wrap{gap:16px}footer .wrap>div{font-size:12px;gap:14px}footer .brand em{display:none}footer .wrap{padding:26px 0}footer p{font-size:13px}
+ footer .wrap{gap:16px;padding:26px 0}.footer-links{font-size:12px;gap:14px}footer .brand em{display:none}.credits{font-size:13px}
  :lang(en) .hero h1{font-size:clamp(32px,8.2vw,49px);line-height:1.11}
  :lang(en) .hero h1 .phrase,:lang(en) .hero h1 .accent{transform:none}
  :lang(en) .lead span{display:inline}
