@@ -1,16 +1,31 @@
-# zhiyin Windows x64 安装包
+# zhiyin Windows x64 分发
 
 在 Windows x64 上按[构建说明](../../README.md#从源码构建)准备语音资源，然后运行以下命令。
 
 ```powershell
+cargo fetch --locked --manifest-path tools\launcher\Cargo.toml --target x86_64-pc-windows-msvc
 pwsh -NoProfile -File .\tools\build-distribution.ps1
+pwsh -NoProfile -File .\tools\build-distribution.ps1 -Format Msi
 ```
 
-生成的正式版为 `dist/windows/zhiyin-1.0.0-windows-x64.msi`，同目录的 `.msi.sha256` 文件记录校验值。应用按用户安装到 `%LOCALAPPDATA%\Programs\zhiyin`，开始菜单中会出现 **zhiyin**。MSI 尚未签名。关闭正在运行的旧版再升级。卸载后保留个人偏好、下载的语音组件、加密样音及单独安装的 VB-CABLE。
+## 单文件 EXE
+
+第一条构建命令生成 `dist/windows/zhiyin.exe` 和 `zhiyin.exe.sha256`。只需向用户分发这一份 EXE。它包含静态链接 C 运行库的 Rust 启动器、主程序、离线模型和第三方许可。无自定义驱动、服务或 MSI 调用。启动器不更改系统默认设备，不注册开机启动或快捷方式。
+
+- 启动器检测 WebView2 注册信息与 x64 语音引擎需要的 Visual C++ DLL。如缺失，用户可点「从微软下载」，运行官方安装程序后重新检测。
+- 启动器只展开构建时写入清单的相对路径。它将内容流式写入当前用户的 `%LOCALAPPDATA%\zhiyin\Runtime`，逐文件校验大小和 SHA-256，完成后在同一文件系统内重命名。版本与内容摘要决定缓存目录。并发启动按包加锁，中断时不会将未完成的目录视为可用。
+- 再次打开时会检查准备标记、文件大小和修改时间，并重新校验可执行文件、库和脚本。缓存缺失或损坏可从 EXE 重新展开。启动器会等到主窗口可见再退出。退出程序后可删除 EXE 及 Runtime 目录清理本地副本，设置与音色保存在其他目录。
+- `--check-runtime` 仅报告两个运行库的检测结果。`--prepare-only` 展开或复用文件并输出 JSON。`--check-virtual` 和 `--check-catalog` 调用展开后的客户端做只读检查。这些选项都不打开麦克风。
+- 只改启动器时，可以在准备过完整资源后执行 `pwsh -File tools/build-launcher.ps1`。改动主程序、资源、依赖或许可后应重新执行完整构建。仅需刷新压缩内容时可执行 `pwsh -File tools/package-adaptive.ps1 -Format Payload`。
+- 生成新文件前会在独立的空白测试目录验证首开、缓存复用、逐文件摘要与引擎状态。构建需要 Windows SDK 的 `rc.exe` 位于 PATH 中。不要直接分发 `target/distribution/zhiyin.exe` 或 `target/launcher` 下的启动器。
+
+## MSI 安装版
+
+第二条构建命令生成 `dist/windows/zhiyin-1.0.0-windows-x64.msi` 和校验文件。应用按用户安装到 `%LOCALAPPDATA%\Programs\zhiyin`。安装结束后请从开始菜单打开 **zhiyin**。两个版本均未签名。升级前请退出知音。卸载后保留个人偏好、下载的语音组件、加密样音和单独安装的 VB-CABLE。
 
 ## 在游戏和聊天软件中使用
 
-1. 从开始菜单打开知音。无需任何虚拟设备就能用「本机试听」。
+1. 双击 EXE 或从开始菜单打开已安装的知音。无需任何虚拟设备就能用「本机试听」。
 2. 要把译音送给其他应用，电脑需先安装 [VB-CABLE](https://vb-audio.com/Cable/)。这部分由用户从厂商官网下载，安装驱动需要管理员确认。按厂商说明完成安装及必要的重启。检查 Windows 默认的麦克风和扬声器仍为原来的设备。
 3. 点「开启翻译」，知音自动连接虚拟麦克风。在 Steam、游戏或通话软件的**输入设备**里选 **CABLE Output (VB-Audio Virtual Cable)**。扬声器或耳机仍用原来的设备。CABLE Input 是知音送入音频的播放端。
 4. 平时传原声，按住翻译键说话，松开后才发送译音。录语音消息或使用游戏按键发言时，请把录音或发言通道保持到译音结束。目标软件如果仍然选择实体麦克风，就会收到原声。
@@ -19,7 +34,7 @@ pwsh -NoProfile -File .\tools\build-distribution.ps1
 ## 安装包内容
 
 - `zhiyin.exe`、Whisper、Silero VAD、SenseVoice、英语和西班牙语 Pocket TTS、中文和西班牙语文字模型、Python 嵌入运行时、SentencePiece 及随附许可。
-- 需要系统提供 WebView2 和 [Visual C++ x64 运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。可选翻译和语音组件在首次选择目标语言后确认下载。额外的本人音色模型由用户点击开关后确认下载。文件按固定摘要复核。详见[语言支持表](../../src/catalog.rs)和[语言包清单](../../src/packs.rs)。
+- 需要系统提供 WebView2 和 [Visual C++ x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。可选翻译和语音组件在首次选择目标语言后确认下载。额外的本人音色模型由用户点击开关后确认下载。文件按固定摘要复核。详见[语言支持表](../../src/catalog.rs)和[语言包清单](../../src/packs.rs)。
 - 安装包只使用标准 Windows Installer 操作，不安装 VB-CABLE、实体麦克风音效、设备助手、后台服务或证书，不改变系统默认音频设备。旧版实体麦克风方案见[技术归档](../../notes/实体麦克风方案归档.md)。
 
 ## 验收范围

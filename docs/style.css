@@ -67,6 +67,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible,.target:focus-within{
 .listen svg{width:18px;height:18px}
 .system{display:block;font-size:12.5px;font-family:var(--sans);letter-spacing:.025em;color:#766f65;margin:14px auto 0;animation:up .9s var(--ease) backwards .29s}
 .system span{margin:0 .35em}
+.system a{text-decoration:underline;text-decoration-color:#bdb3a5;text-underline-offset:3px}
+.system a:hover{color:var(--red)}
+.answers p{overflow-wrap:anywhere}
+@media(max-width:390px){.system span{margin:0 .08em}}
 :lang(en) .hero h1{font-size:clamp(40px,5.4vw,83px);padding:0;letter-spacing:-.055em}
 :lang(en) .accent{margin-left:.21em;font-style:italic}
 :lang(en) .swash{width:103%}

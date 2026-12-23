@@ -1,8 +1,9 @@
 #Requires -Version 7.0
-# Per-user Windows x64 MSI. Never downloads, signs, installs, starts
+# Standalone Windows x64 EXE or per-user MSI. Never downloads, signs, installs, starts
 # the GUI, provisions a microphone, or reads Lilt's user data directory.
 [CmdletBinding()]
 param(
+    [ValidateSet('Exe','Msi','Payload')][string]$Format='Msi',
     [ValidateSet('distribution')][string]$Source='distribution',
     [switch]$PublicPreview=$true,
     [switch]$CheckAdminImage=$true
@@ -102,7 +103,13 @@ function Write-LiltNotices {
         'notes\licenses\PocketTTS-CC-BY-4.0.txt','notes\licenses\Sherpa-ONNX-Apache-2.0.txt')){
         Add-LiltOfflineFile (Join-Path $project $name) $name
     }
-    Add-LiltOfflineFile (Join-Path $installer 'Preview.txt') 'zhiyin.txt'
+    if($Format -ne 'Msi'){
+        Add-LiltOfflineFile (Join-Path $installer 'Direct.txt') 'zhiyin.txt'
+        & (Join-Path $PSScriptRoot 'write-rust-notices.ps1') -Folder $work -Launcher
+        Add-LiltOfflineFile (Join-Path $work 'LauncherNotices.txt') 'LauncherNotices.txt'
+    }else{
+        Add-LiltOfflineFile (Join-Path $installer 'Preview.txt') 'zhiyin.txt'
+    }
 }
 function New-LiltCabinet {
     $ddf=@('.OPTION EXPLICIT','.Set CabinetNameTemplate=engine.cab','.Set Cabinet=ON','.Set Compress=ON',
@@ -142,6 +149,11 @@ try {
     }
     Write-LiltNotices
     $version=(Select-String -LiteralPath 'Cargo.toml' -Pattern '^version = "(\d+\.\d+\.\d+)"$'|Select-Object -First 1).Matches[0].Groups[1].Value
+    if($Format -ne 'Msi'){
+        & (Join-Path $installer 'New-DirectBundle.ps1') -Work $work -Files $files.ToArray() -Version $version
+        if($Format -eq 'Exe'){& (Join-Path $PSScriptRoot 'build-launcher.ps1')}
+        return
+    }
     $productCode=[guid]::NewGuid().ToString('B').ToUpperInvariant()
     $fileName="zhiyin-$version-windows-x64.msi"
     $msi=Join-Path $work $fileName

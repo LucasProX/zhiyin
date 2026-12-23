@@ -4,7 +4,7 @@
 
 知音是一款 Windows 游戏语音翻译工具。平时队友听到你的原声。按住鼠标侧键说话，松开后，知音把这句话翻译成你选的语言，再通过虚拟麦克风发给队友。识别、翻译和语音合成都在本机完成。
 
-[**产品主页与语音试听**](https://lucasprox.github.io/zhiyin/) · [**下载 Windows x64 安装包**](https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin-1.0.0-windows-x64.msi) · [v1.0.0 发布说明](https://github.com/LucasProX/zhiyin/releases/tag/v1.0.0) · [SHA-256 校验文件](https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin-1.0.0-windows-x64.msi.sha256) · [报告问题](https://github.com/LucasProX/zhiyin/issues)
+[**下载 zhiyin.exe（Windows x64，709 MB）**](https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin.exe) · [EXE 校验文件](https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin.exe.sha256) · [MSI 安装版](https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin-1.0.0-windows-x64.msi) · [产品主页与试听](https://lucasprox.github.io/zhiyin/) · [发布说明](https://github.com/LucasProX/zhiyin/releases/tag/v1.0.0) · [报告问题](https://github.com/LucasProX/zhiyin/issues)
 
 > **首次使用**　只想听翻译效果，打开「本机试听」即可。要把声音发给 Steam、游戏或通话软件，请另装 [VB-CABLE 标准版](https://vb-audio.com/Cable/)，并在需要翻译的应用里选择 **CABLE Output (VB-Audio Virtual Cable)**。知音不会改变 Windows 默认音频设备。
 
@@ -16,13 +16,17 @@
 
 ## 第一次使用
 
-1. 在 Windows 10 或 11 x64 上安装知音，从开始菜单打开 **zhiyin**。安装包尚未签名，建议从本仓库的 [Releases](https://github.com/LucasProX/zhiyin/releases) 下载并核对 SHA-256。运行需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) 和 [Visual C++ x64 运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。
+1. 在 Windows 10 或 11 x64 上下载并双击 **zhiyin.exe**。首次会显示进度，自动展开并校验约 1 GB 的程序和模型，然后打开主界面。以后双击同一份 EXE 即可。下载完成后，请在用户目录所在磁盘预留至少 1.1 GB。建议保留 EXE，放在自己容易找到的地方。
 2. 点「说」和「译成」选择语言，按提示下载缺少的组件。先用「本机试听」试一句。
 3. 如果还没有 VB-CABLE，点「开启翻译」后可前往[厂商官网](https://vb-audio.com/Cable/)。下载并解压 Windows 驱动包，以管理员身份运行安装程序，重启后确认系统默认设备仍是常用麦克风和耳机。
 4. 点「开启翻译」。知音会自动连接麦克风和虚拟线。在 Steam、游戏或通话软件的语音设置里，将**输入设备**选为 **CABLE Output (VB-Audio Virtual Cable)**。扬声器或耳机保持原来的选择。
 5. 按住鼠标侧键 4 再说话，松开后发送译音。每句最长 15 秒，也可改用侧键 5 或 F8。黄色按钮收进托盘，红色按钮退出。
 
+两个版本均未签名。请从 [GitHub Releases](https://github.com/LucasProX/zhiyin/releases) 获取文件并核对对应的 SHA-256。EXE 会检查 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) 和 [Visual C++ x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。如缺组件，请按提示完成微软官方安装程序，再点「重新检测」。
+
 ## 常见问题
+
+**选 EXE 还是 MSI？** 只需选一个。EXE 直接启动，无需 Windows Installer，也不需要为知音本身提权。若希望使用开始菜单快捷方式及 Windows 卸载入口，可选 [MSI 安装版](https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin-1.0.0-windows-x64.msi)（[校验文件](https://github.com/LucasProX/zhiyin/releases/download/v1.0.0/zhiyin-1.0.0-windows-x64.msi.sha256)）。MSI 安装完成不会自动打开主界面，请在开始菜单搜索 `zhiyin`。
 
 **对方仍然听到原声怎么办？** 打开知音的「麦克风状态」，查看接收程序正在使用哪个输入。直接使用实体麦克风的程序仍会收到原声。改选 CABLE Output 后，可在该程序内重新开始录音。
 
@@ -42,7 +46,7 @@
 
 只录制和使用自己的声音。只有点击「保存并开启」后，样音才会用 Windows 当前账户的 DPAPI 加密保存在本机。日常翻译不保存录音。下载组件时会连接指定的上游地址，不会发送样音或译文。模型装好后可以离线使用。
 
-可在「我的音色」中删除样音。在 Windows「设置 → 应用」卸载时，用户设置、语音包及已保存的样音会保留。程序不会替换 Windows 默认音频设备。
+可在「我的音色」中删除样音。清理 EXE 版时，退出知音，删除下载的 EXE 和 `%LOCALAPPDATA%\zhiyin\Runtime` 文件夹。MSI 版可在 Windows「设置 → 应用」中卸载。两者均保留用户设置、语音包、加密样音和单独安装的 VB-CABLE。程序不会替换 Windows 默认音频设备。
 
 ## 从源码构建
 
@@ -50,13 +54,14 @@
 
 ```powershell
 cargo fetch --locked --target x86_64-pc-windows-msvc
+cargo fetch --locked --manifest-path tools\launcher\Cargo.toml --target x86_64-pc-windows-msvc
 pwsh -NoProfile -File .\tools\prepare-speech.ps1
 pwsh -NoProfile -File .\tools\prepare-personal.ps1 -WithCallouts
 pwsh -NoProfile -File .\tools\prepare-languages.ps1
 pwsh -NoProfile -File .\tools\build-distribution.ps1
 ```
 
-上述命令在 `dist/windows/` 中生成虚拟麦克风版安装包。构建会将 MSI 展开到临时目录，复核文件，进行只读设备检查并用合成样例验证翻译。仅编译可传入 `-BuildOnly`，此时还需配套的引擎目录才能运行。用 `zhiyin.exe --check-virtual` 可只读检查引擎、当前声音来源、虚拟设备和录音程序。
+默认生成 `dist/windows/zhiyin.exe` 及校验文件。构建会使用独立测试目录，验证首次展开、逐文件 SHA-256、再次启动复用和只读设备检查。加 `-Format Msi` 可单独生成 MSI。`-BuildOnly` 只编译主程序，不能把这个小文件单独发给用户。用 `zhiyin.exe --check-runtime` 检查运行库，用 `zhiyin.exe --check-virtual` 检查引擎和虚拟设备。
 
 [Windows 打包说明](tools/installer/README.md) · [语言包清单](src/packs.rs) · [虚拟麦克风原理](notes/虚拟麦克风.md) · [实体麦克风方案归档](notes/实体麦克风方案归档.md) · [翻译模型](notes/SpanishTranslation.md) · [西班牙语音色](notes/SpanishVoices.md)
 

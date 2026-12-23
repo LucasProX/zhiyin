@@ -2,7 +2,7 @@
 # Build only the virtual microphone desktop client. -PreviewOnly remains
 # accepted for existing build commands. No driver or helper is built here.
 [CmdletBinding()]
-param([switch]$BuildOnly,[switch]$PreviewOnly)
+param([switch]$BuildOnly,[switch]$PreviewOnly,[ValidateSet('Exe','Msi')][string]$Format='Exe')
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
 Set-StrictMode -Version Latest
@@ -54,7 +54,7 @@ try {
     }
     [IO.File]::WriteAllText($stamp,(Get-FileHash -LiteralPath $binary).Hash,[Text.Encoding]::ASCII)
     Write-Host "Virtual microphone client ready at $out"
-    if(!$BuildOnly){& .\tools\package-adaptive.ps1 -Source distribution -PublicPreview -CheckAdminImage}
+    if(!$BuildOnly){& .\tools\package-adaptive.ps1 -Source distribution -PublicPreview -CheckAdminImage -Format $Format}
 } finally {
     $env:CARGO_ENCODED_RUSTFLAGS=$beforeFlags
     $env:LILT_DEVICE_HOST=$beforeHost
