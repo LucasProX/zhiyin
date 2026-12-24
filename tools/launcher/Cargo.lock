@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "zhiyin-launcher"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "flate2",
  "windows-sys",

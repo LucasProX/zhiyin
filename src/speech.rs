@@ -28,11 +28,6 @@ fn has_engine(path: &Path) -> bool {
     ]
     .iter()
     .all(|name| path.join(name).is_file())
-        && path
-            .join(MODEL)
-            .metadata()
-            .is_ok_and(|m| m.len() == 190_085_487)
-        && path.join(VAD).metadata().is_ok_and(|m| m.len() == 885_098)
 }
 
 pub(crate) fn engine_dir() -> Option<PathBuf> {
@@ -159,6 +154,27 @@ pub(crate) fn verify_spoken(
     infer(&padded, active, lang, false)
 }
 
+// whisper-cli reads argv through the Windows ANSI code page. Keep the
+// executable's directory as the working directory and omit the common
+// (often non-ASCII) user profile prefix from both model arguments.
+fn model_arguments<'a>(engine: &'a Path, model: &'a Path) -> (&'a Path, PathBuf) {
+    for (depth, parent) in engine.ancestors().enumerate() {
+        if let Ok(suffix) = model.strip_prefix(parent) {
+            if suffix.as_os_str().is_ascii() {
+                let mut relative = PathBuf::new();
+                for _ in 0..depth {
+                    relative.push("..");
+                }
+                return (engine, relative.join(suffix));
+            }
+            break;
+        }
+    }
+    // A developer build may reside on a separate drive. Windows passes
+    // the working directory as UTF-16 so file names alone remain portable.
+    (model, PathBuf::new())
+}
+
 fn infer(
     samples: &[f32],
     active: impl Fn() -> bool,
@@ -169,7 +185,11 @@ fn infer(
         return Err(STOPPED.into());
     }
     let wav = encode_wav(samples)?;
-    let dir = engine_dir().ok_or("找不到离线翻译组件，请重新解压完整安装包")?;
+    let dir = engine_dir().ok_or("语音引擎缺失，请重新打开知音")?;
+    let model_dir = crate::packs::Component::Recognition
+        .path()
+        .ok_or("请先下载通用语音识别组件")?;
+    let (working_dir, model_path) = model_arguments(&dir, &model_dir);
     // Whisper uses one audio context position per 20 ms. A short clip plus
     // a little padding avoids re-encoding 30 s of silence on each release.
     let ctx = (samples.len().div_ceil(320) + 108)
@@ -185,14 +205,17 @@ fn infer(
         command.arg("--translate");
     }
     command
-        .current_dir(&dir)
-        .args(["-m", MODEL, "-l", language, "--no-gpu"])
+        .current_dir(working_dir)
+        .arg("-m")
+        .arg(model_path.join(MODEL))
+        .args(["-l", language, "--no-gpu"])
         .args(["-t", &threads.to_string(), "-ac", &ctx.to_string()])
         .args(["-bs", "1", "-bo", "1", "--no-fallback", "-nt", "-np"]);
     if use_vad {
-        command.args([
-            "--vad", "-vm", VAD, "-vp", "350", "-vsd", "450", "-vspd", "180",
-        ]);
+        command
+            .args(["--vad", "-vm"])
+            .arg(model_path.join(VAD))
+            .args(["-vp", "350", "-vsd", "450", "-vspd", "180"]);
     }
     command
         .args(["-otxt", "-f", "-"])
@@ -253,6 +276,25 @@ fn infer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_arguments_avoid_lossy_windows_usernames() {
+        let profile = Path::new(r"C:\Users\小钱 01\AppData\Local");
+        let engine = profile.join(r"zhiyin\Runtime\1.1.0-key\engine");
+        let models = profile.join(r"Lilt\packs\whisper");
+        let (cwd, args) = model_arguments(&engine, &models);
+        assert_eq!(cwd, engine);
+        assert_eq!(args, Path::new(r"..\..\..\..\Lilt\packs\whisper"));
+        assert_eq!(
+            model_arguments(&engine, &engine),
+            (engine.as_path(), PathBuf::new())
+        );
+        let portable = Path::new(r"D:\程序\engine");
+        assert_eq!(
+            model_arguments(portable, &models),
+            (models.as_path(), PathBuf::new())
+        );
+    }
 
     #[test]
     fn silence_and_invalid_audio_are_not_sent() {

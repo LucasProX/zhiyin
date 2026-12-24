@@ -1,11 +1,11 @@
-# zhiyin 内置语音组件与来源
+# zhiyin 语音组件与来源
 
-zhiyin 的原创部分沿用[非商业使用许可](LICENSE)。这里列出的模型、运行库和上游转换工作由各自权利人提供，各自的条款独立适用。用户可以自行选择是否开启本人音色和游戏术语功能。西班牙语组件请参见[语音模型说明](notes/SpanishVoices.md)和[翻译模型说明](notes/SpanishTranslation.md)。
+zhiyin 的原创部分沿用[非商业使用许可](LICENSE)。这里列出的模型、运行库和上游转换工作由各自权利人提供，各自的条款独立适用。从 1.1.0 起，EXE 和 MSI 仅随附推理运行库，语音及翻译模型按需下载。用户可以自行选择是否开启本人音色和游戏术语功能。西班牙语组件请参见[语音模型说明](notes/SpanishVoices.md)和[翻译模型说明](notes/SpanishTranslation.md)。
 
 ## 贴近本人音色
 
 - [Kyutai Labs, Pocket TTS](https://github.com/kyutai-labs/pocket-tts) 提供[模型权重](https://huggingface.co/kyutai/pocket-tts)，按 [CC BY 4.0](notes/licenses/PocketTTS-CC-BY-4.0.txt) 署名。上游 [KevinAHM 导出工具](https://github.com/KevinAHM/pocket-tts-onnx-export) 和 [sherpa-onnx 的 Pocket TTS 说明](https://k2-fsa.github.io/sherpa/onnx/tts/pocket.html) 记录了 ONNX 转换流程。
-- 当前采用 k2-fsa [tts-models](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) 的 `sherpa-onnx-pocket-tts-int8-2026-01-26`。文件为上游已经转换、部分量化的版本。zhiyin 未重新训练或修改这些权重，只读取必要模型、词表及其许可，不提取上游示例说话人。原始说明和许可保留于本地 `engine/personal/`。
+- 当前采用 k2-fsa [tts-models](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) 的 `sherpa-onnx-pocket-tts-int8-2026-01-26`。文件为上游已经转换、部分量化的版本。zhiyin 未重新训练或修改这些权重，只读取必要模型、词表及其许可，不提取上游示例说话人。按需下载的英语模型保留原始说明和许可，目录为 `%LOCALAPPDATA%\Lilt\packs\en-pocket-20260126\`。
 - 请只录制自己的声音。首次开启「本人音色」时，使用者可以录制、试听并确认保存一段样音。这段参考音频由 Windows 当前账户加密保存在本机，可在「偏好设置 → 我的音色」重录或删除。日常翻译不保存发言录音。用户样音不包含在安装包内。
 
 ## 游戏短句识别

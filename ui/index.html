@@ -25,6 +25,7 @@
 <symbol id="pad" viewBox="0 0 24 24"><path d="M4 7c1-3 4-3 8-2s7-1 8 2c1.5 4 4 12.4.7 12.4-2 0-3.3-2.3-5.2-4H8.4c-1.9 1.7-3.2 4-5.2 4C0 19.4 2.5 11 4 7Z"/><path d="M5.5 10.5h4m-2-2v4m8-1h.1m2.4-2.3h.1"/></symbol>
 <symbol id="talk" viewBox="0 0 24 24"><path d="M4 10v4m4-8v12m4-15v18m4-13v8m4-6v4"/></symbol>
 <symbol id="voiceIcon" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 19.4c.3-3.5 2.5-5.4 6.2-5.4s5.9 1.9 6.2 5.4m.7-13.1a5 5 0 0 1 0 6.1m3-8.5a8.4 8.4 0 0 1 0 10.9"/></symbol>
+<symbol id="spark" viewBox="0 0 24 24"><path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4M18.7 5.3 5.3 18.7" stroke-width="2.3"/></symbol>
 </defs></svg>
 <main id="app" data-mode="off" data-phase="idle">
 <header id="titlebar">
@@ -33,12 +34,16 @@
  <button id="minimize" aria-label="最小化到系统托盘" title="最小化到系统托盘"><b>−</b></button>
  <button id="compact" aria-label="切换迷你窗口" title="迷你窗口 · 置顶"><b>↗</b></button>
  </div>
- <span class="brand">zhiyin</span>
+ <span class="brand"><svg class="brandMark" aria-hidden="true"><use href="#spark"/></svg>zhiyin</span>
  <button class="settings" id="settings" disabled title="偏好设置" aria-label="偏好设置"><svg><use href="#gear"/></svg></button>
 </header>
 <div id="hero" aria-hidden="true">
- <div class="haze"></div><canvas id="ribbons" width="856" height="454"></canvas>
- <div class="float"><div class="aura"></div><div class="orb"><div class="swirl"></div><div class="rim"></div><div class="shine"></div>
+ <div class="stageTop">
+  <span class="stagePill"><i class="stageDot"></i><span id="stageStatus">待机</span></span>
+  <span id="stageMeta">本地离线</span>
+ </div>
+ <canvas id="ribbons" width="776" height="316"></canvas>
+ <div class="float"><div class="aura"></div><div class="orb">
   <div id="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
  </div></div>
 </div>
@@ -63,7 +68,7 @@
  </div>
 </div>
 <footer><svg><use href="#lock"/></svg><span id="foot">本地处理，录音不保存</span><button id="packCurrent" hidden></button></footer>
-<div id="mini"><svg class="miniIcon"><use href="#talk"/></svg><div class="miniCopy"><strong id="miniStatus">翻译已关闭</strong><small id="miniPair" hidden></small></div><button class="primary" id="miniPower" disabled aria-label="开启或关闭翻译"><svg><use href="#power"/></svg></button></div>
+<div id="mini"><i class="miniBadge" aria-hidden="true"><svg class="miniIcon"><use href="#talk"/></svg></i><div class="miniCopy"><strong id="miniStatus">翻译已关闭</strong><small id="miniPair" hidden></small></div><button class="primary" id="miniPower" disabled aria-label="开启或关闭翻译"><svg><use href="#power"/></svg></button></div>
 <div id="veil" hidden></div>
 <section class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
  <div class="cap"><h2 id="sheetTitle"></h2><button id="back" title="返回" aria-label="返回"><svg><use href="#x"/></svg></button></div>

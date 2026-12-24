@@ -68,6 +68,9 @@ try{
     if($LASTEXITCODE -ne 0 -or !$route.enginePresent -or !$route.virtualOnly -or $route.captureStarted -or $route.defaultsChanged){
         throw 'Virtual device validation failed.'
     }
+    if($route.recognitionReady -ne $false -or $route.defaultDownloadBytes -ne 190970585){
+        throw 'A fresh EXE must offer the shared recognition model and contain no preinstalled model.'
+    }
     $env:LOCALAPPDATA=$oldLocal
     $output=Join-Path $dest 'zhiyin.exe'
     foreach($path in @($output,($output+'.sha256'))){

@@ -19,6 +19,7 @@ enum Phase {
 enum Purpose {
     Direction,
     Personal,
+    Callouts,
     Demo,
 }
 struct Offer {
@@ -38,14 +39,18 @@ impl Offer {
             return json!({"phase":"system","title":format!("添加{lang}系统语音"),
                 "message":self.message,"parts":"","pct":0,"mb":0,"demo":false});
         }
-        let title = if demo {
+        let title = if self.parts == [Component::Recognition] {
+            "通用语音识别".into()
+        } else if self.purpose == Purpose::Callouts {
+            "中文游戏报点".into()
+        } else if demo {
             format!("{lang}示例语音")
         } else if self.parts.len() == 1
             && Component::personal(self.pair.to) == self.parts.first().copied()
         {
             format!("{lang}本人音色")
         } else {
-            format!("{lang}语言包")
+            format!("{lang}翻译组件")
         };
         let parts = self
             .parts
@@ -61,7 +66,14 @@ impl Offer {
             Phase::Failed => "failed",
             Phase::Ready => "ready",
         };
-        json!({"phase":phase,"title":title,"parts":parts,"mb":bytes.div_ceil(1_000_000),"pct":self.pct,"message":self.message,"demo":demo})
+        let details = self
+            .parts
+            .iter()
+            .map(|p| json!({"name":p.label(),"mb":p.bytes().div_ceil(1_000_000)}))
+            .collect::<Vec<_>>();
+        json!({"phase":phase,"title":title,"parts":parts,"mb":bytes.div_ceil(1_000_000),"pct":self.pct,"message":self.message,"demo":demo,
+            "shared":self.parts.contains(&Component::Recognition), "details":details,
+            "callouts":self.purpose == Purpose::Callouts, "personal":self.purpose == Purpose::Personal})
     }
 }
 
@@ -76,6 +88,7 @@ pub(super) struct Downloads {
     languages: Value,
     changed: std::cell::Cell<bool>,
     runtime: bool,
+    recognition_ready: bool,
     generation: u64,
     offer: Option<Offer>,
     task: Option<Transfer>,
@@ -89,6 +102,7 @@ impl Downloads {
             languages: Value::Null,
             changed: std::cell::Cell::new(false),
             runtime: false,
+            recognition_ready: false,
             generation: 0,
             offer: None,
             task: None,
@@ -115,10 +129,12 @@ impl Downloads {
         self.languages = crate::catalog::describe(&crate::windows_voice::installed());
         self.changed.set(true);
         self.runtime = packs::runtime_ready();
+        self.recognition_ready = Component::Recognition.path().is_some();
     }
     pub(super) fn describe(&self, state: &mut Value, to: &str) {
         state["pack"] = self.offer.as_ref().map_or(Value::Null, Offer::state);
         state["missing"] = json!(self.missing);
+        state["recognitionReady"] = json!(self.recognition_ready);
         state["missingDemo"] = json!(self.missing_demo);
         state["missingPersonal"] = json!(self.missing_personal);
         state["version"] = json!(env!("CARGO_PKG_VERSION"));
@@ -192,6 +208,7 @@ impl Session {
     pub(super) fn refresh_packs(&mut self) {
         self.downloads.scan();
         self.output.refresh_model();
+        self.output.terms_available = crate::personal::callouts::available();
     }
     // Recording a source language needs only Whisper. The sample button
     // separately offers the speaker for generating its source utterance.
@@ -205,16 +222,35 @@ impl Session {
     }
     pub(super) fn request_voice_pack(&mut self) {
         let pair = self.output.pair;
-        if self.downloads.runtime && Component::personal(pair.to).is_some() {
-            let parts = packs::missing(pair.to, true);
-            if !parts.is_empty() {
-                self.downloads.ask(pair, Purpose::Personal, parts);
+        if self.downloads.runtime {
+            if let Some(model) = Component::personal(pair.to).filter(|m| m.path().is_none()) {
+                self.downloads.ask(pair, Purpose::Personal, vec![model]);
                 return;
             }
         }
         self.output.message = "本机语音引擎不完整，请修复安装".into();
     }
+    pub(super) fn request_callouts(&mut self) {
+        if self.output.pair == Pair::default() && self.downloads.runtime {
+            self.downloads.ask(
+                self.output.pair,
+                Purpose::Callouts,
+                vec![Component::Callouts],
+            );
+        } else {
+            self.output.message = "中文游戏报点需要中文转英语和完整的语音引擎".into();
+        }
+    }
     pub(super) fn select_language(&mut self, pair: Pair) {
+        // Input selection alone must not prompt for a target the user is
+        // about to change. All inputs share the same recognition model.
+        if self.mode == Mode::Off
+            && pair.to == self.output.pair.to
+            && pair.from != self.output.pair.from
+        {
+            self.apply_language(pair);
+            return;
+        }
         if crate::catalog::system(pair.to) && !crate::language_voice::ready(pair.to) {
             self.downloads.offer = Some(Offer {
                 pair,
@@ -240,6 +276,9 @@ impl Session {
             self.error = "本机翻译引擎不完整，请修复安装".into();
             return;
         }
+        self.apply_language(pair);
+    }
+    fn apply_language(&mut self, pair: Pair) {
         self.output.pair = pair;
         self.output.refresh_model();
         self.output.callout = None;
@@ -295,7 +334,10 @@ impl Session {
                 return self.downloads.offer.is_some()
                     && (cmd.starts_with("languages:")
                         || cmd.starts_with("voice:")
-                        || matches!(cmd, "profile:open" | "demo"))
+                        || matches!(
+                            cmd,
+                            "profile:open" | "demo" | "enable" | "trial" | "terms:on"
+                        ))
             }
         }
         true
@@ -346,6 +388,7 @@ impl Session {
         };
         match o.purpose {
             Purpose::Personal => self.ui("voice:personal"),
+            Purpose::Callouts => self.ui("terms:on"),
             Purpose::Direction => self.select_language(o.pair),
             Purpose::Demo => {} // Never play sound automatically after a download.
         }
@@ -364,6 +407,7 @@ mod tests {
             languages: Value::Null,
             changed: std::cell::Cell::new(false),
             runtime: true,
+            recognition_ready: true,
             generation: 3,
             offer: None,
             task: None,
@@ -396,5 +440,19 @@ mod tests {
         assert_eq!(state["pack"]["title"], "俄语示例语音");
         assert_eq!(state["pack"]["mb"], 22);
         assert!(d.task.is_none());
+        d.ask(pair, Purpose::Direction, vec![Component::Recognition]);
+        d.describe(&mut state, "en");
+        assert_eq!(state["pack"]["mb"], 191);
+        assert_eq!(state["pack"]["shared"], true);
+        assert_eq!(state["pack"]["details"][0]["name"], "通用语音识别");
+        d.ask(
+            Pair::default(),
+            Purpose::Callouts,
+            vec![Component::Callouts],
+        );
+        d.describe(&mut state, "en");
+        assert_eq!(state["pack"]["callouts"], true);
+        assert_eq!(state["pack"]["shared"], false);
+        assert_eq!(state["pack"]["mb"], 164);
     }
 }

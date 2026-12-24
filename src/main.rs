@@ -198,7 +198,7 @@ fn app() -> Result<(), Box<dyn std::error::Error>> {
         .with_browser_accelerator_keys(false)
         .with_default_context_menus(false)
         .with_hotkeys_zoom(false)
-        .with_background_color((246, 248, 254, 255))
+        .with_background_color((250, 249, 245, 255))
         .with_navigation_handler(|url| {
             url == "about:blank" || url == "about:srcdoc" || url.starts_with("data:text/html")
         })

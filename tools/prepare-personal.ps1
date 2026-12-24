@@ -2,8 +2,9 @@
 # Optional English voice matching. Only the model, its notices and the CPU runtime
 # are extracted. No recorded voices, example speakers, elevated operations or Python.
 [CmdletBinding()]
-param([switch]$Offline,[switch]$WithCallouts,[switch]$CalloutsOnly)
+param([switch]$Offline,[switch]$WithCallouts,[switch]$CalloutsOnly,[switch]$RuntimeOnly)
 $ErrorActionPreference='Stop'
+if ($RuntimeOnly -and ($WithCallouts -or $CalloutsOnly)) {throw 'RuntimeOnly excludes all optional models.'}
 Set-StrictMode -Version Latest
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $cache=(New-Item -ItemType Directory -Force -Path (Join-Path $root '.local\voice-pack')).FullName
@@ -35,6 +36,7 @@ function Get-VoiceFiles([string]$Archive,[string]$Version,[string]$Hash,[string]
     }
 }
 Get-VoiceFiles $runtime 'v1.13.8' '3c43d1efba780d7ae7f5d64cae08803dcecf417109a5f593684e536f3cbd5cf1' "$runtime/lib/" @('onnxruntime.dll','onnxruntime_providers_shared.dll','sherpa-onnx-c-api.dll')
+if ($RuntimeOnly) { Write-Host 'Voice runtime is ready. Model downloads were skipped.'; return }
 if (!$CalloutsOnly) {
 Get-VoiceFiles $model 'tts-models' 'f4da7c7bd465f7b91e89191487fe90504396a51d6f0bcf94d0787633e2657293' "$model/" @('LICENSE','README.md','lm_flow.int8.onnx','lm_main.int8.onnx','encoder.onnx','decoder.int8.onnx','text_conditioner.onnx','vocab.json','token_scores.json')
 Write-Host 'Personal voice model prepared. This does not enable the preference.'

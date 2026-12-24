@@ -2,7 +2,7 @@
 # Build-time preparation for the multilingual Windows x64 package.
 # Only resources under engine/languages listed in Engine.sha256 may be installed.
 [CmdletBinding()]
-param([switch]$VerifyOnly)
+param([switch]$VerifyOnly, [switch]$RuntimeOnly)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (!$IsWindows) { throw 'Run with PowerShell 7 on Windows.' }
@@ -21,6 +21,15 @@ foreach ($line in Get-Content -LiteralPath $manifest) {
     $expected.Add($name, $hash)
 }
 if ($expected.Count -ne 54) { throw 'The engine manifest changed. Review the language sources.' }
+if ($RuntimeOnly) {
+    foreach ($name in @($expected.Keys)) {
+        if ($name -notmatch '^(?:runtime/.+|translation/(?:Argos-MIT\.txt|NOTICE\.md|OPUS-MT-CC-BY-4\.0\.txt))$' -or
+            $name -match '^runtime/(?:_ext\..+|ctranslate2\.dll|cudnn64_9\.dll|libiomp5md\.dll|vcruntime140(?:_1)?\.dll)$') {
+            $expected.Remove($name)
+        }
+    }
+    if ($expected.Count -ne 15) { throw 'Check the language runtime allowlist.' }
+}
 
 function Assert-LiltLanguageFile([string]$Path, [string]$Sha256) {
     $file = Get-Item -LiteralPath $Path -Force

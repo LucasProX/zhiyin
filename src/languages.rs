@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 const RUNNER: &str = include_str!("translate_local.py");
-const MISSING: &str = "本地翻译包不完整，请使用完整的离线版";
+const MISSING: &str = "翻译组件不完整，请重新选择目标语言并下载缺少的组件";
 const FAILED: &str = "离线翻译未完成，请换个短句重试";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +38,8 @@ impl Pair {
         .then_some(pair)
     }
     pub fn ready(self) -> bool {
-        if !language_voice::ready(self.to) {
+        if crate::packs::Component::Recognition.path().is_none() || !language_voice::ready(self.to)
+        {
             return false;
         }
         if self.to == "en" {

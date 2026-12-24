@@ -1,25 +1,20 @@
 //! Local, optional whole-utterance game callouts. The child sees only the current clip.
 //! On any failure the parent retains its normal Mandarin-to-English translator.
 use super::*;
-const MODEL: &[(&str, u64, &str)] = &[
+pub(crate) const MODEL: &[(&str, u64, &str)] = &[
     (
-        "mandarin/model.int8.onnx",
+        "model.int8.onnx",
         239233841,
         "C71F0CE00BEC95B07744E116345E33D8CBBE08CEF896382CF907BF4B51A2CD51",
     ),
     (
-        "mandarin/tokens.txt",
+        "tokens.txt",
         315894,
         "F449EB28DC567533D7FA59BE34E2ABCA8784F771850C78A47FB731A31429A1DC",
     ),
 ];
 pub(crate) fn available() -> bool {
-    directory().is_some_and(|dir| {
-        MODEL
-            .iter()
-            .chain(PINNED.iter().filter(|(n, _, _)| n.ends_with(".dll")))
-            .all(|(name, size, _)| dir.join(name).metadata().is_ok_and(|m| m.len() == *size))
-    })
+    crate::packs::runtime_ready() && crate::packs::Component::Callouts.path().is_some()
 }
 
 // sherpa-onnx v1.13.8 C API, x64 MS ABI. Leave every unused submodel zeroed.
@@ -63,8 +58,12 @@ fn worker() -> Result<(), String> {
         .filter(|(n, _, _)| n.ends_with(".dll"))
         .collect::<Vec<_>>();
     let _dll = checked_files(&dir, &native)?;
-    let _model = checked_files(&dir, MODEL)?;
+    let model_dir = crate::packs::Component::Callouts
+        .path()
+        .ok_or(UNAVAILABLE)?;
+    let _model = checked_files(&model_dir, MODEL)?;
     let h = runtime(&dir)?;
+    std::env::set_current_dir(model_dir).map_err(|_| UNAVAILABLE)?;
     macro_rules! api {
         ($ty:ty,$name:expr) => {
             unsafe { std::mem::transmute::<*const c_void, $ty>(symbol(h, $name)?) }
@@ -81,10 +80,10 @@ fn worker() -> Result<(), String> {
     let mut config: Recognizer = unsafe { std::mem::zeroed() };
     config.sample_rate = 16000;
     config.dimensions = 80;
-    config.tokens = c"mandarin/tokens.txt".as_ptr();
+    config.tokens = c"tokens.txt".as_ptr();
     config.threads = 2;
     config.provider = c"cpu".as_ptr();
-    config.model = c"mandarin/model.int8.onnx".as_ptr();
+    config.model = c"model.int8.onnx".as_ptr();
     config.language = c"zh".as_ptr();
     config.use_itn = 1;
     config.decoding_method = c"greedy_search".as_ptr();

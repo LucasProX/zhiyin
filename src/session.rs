@@ -90,6 +90,8 @@ pub(crate) fn virtual_report() -> Value {
     let (connected, bypass) = apps.map(|a| (a.connected, a.bypass)).unwrap_or_default();
     json!({"virtualOnly":true, "captureStarted":false, "defaultsChanged":false,
         "enginePresent":speech::ready(),"cableAvailable":cable.available,
+        "recognitionReady":crate::packs::Component::Recognition.path().is_some(),
+        "defaultDownloadBytes":crate::packs::missing("en",false).iter().map(|p|p.bytes()).sum::<u64>(),
         "cableName":cable.name, "cableError":cable.error, "microphone":routing::microphone().ok().map(|d|d.1),
         "connected":connected,"bypass":bypass, "writerError":routing::check_writer().err(), "version":env!("CARGO_PKG_VERSION")})
 }
@@ -310,6 +312,9 @@ impl Session {
         if !self.engine {
             return Err("离线翻译引擎不完整，请修复安装".into());
         }
+        if !self.output.pair.ready() {
+            return Err("请先下载当前语言需要的翻译组件".into());
+        }
         let (_, mic) = routing::microphone()?;
         routing::check_writer()?;
         let audio = Bridge::start(&mic, self.key)?;
@@ -381,7 +386,10 @@ impl Session {
             return self.trial_error("界面预览不会打开麦克风");
         }
         if !self.engine {
-            return self.trial_error("离线模型缺失，请重新解压完整应用");
+            return self.trial_error("语音引擎不完整，请修复安装");
+        }
+        if trigger != Trigger::Enrollment && !self.output.pair.ready() {
+            return self.trial_error("请先下载当前语言需要的翻译组件");
         }
         self.invalidate();
         self.trial = Some(Trial::Opening(trigger));
@@ -686,7 +694,7 @@ impl Session {
             "terms:on" | "terms:off" if self.phase == "idle" => {
                 self.output.terms_available = crate::personal::callouts::available();
                 if cmd == "terms:on" && !self.output.terms_available {
-                    self.output.message = "未找到中文报点模型".into();
+                    self.request_callouts();
                 } else {
                     self.output.terms = cmd == "terms:on";
                     self.output.save();
@@ -704,6 +712,9 @@ impl Session {
                 } else if self.live.is_some() {
                     self.monitor();
                 }
+            }
+            "enable" | "trial" if self.can_start() && !self.output.pair.ready() => {
+                self.select_language(self.output.pair);
             }
             "enable" if self.can_start() => self.activate(),
             "trial" if self.can_start() => {

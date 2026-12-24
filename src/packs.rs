@@ -14,6 +14,20 @@ use std::{
 type Pin = (&'static str, u64, &'static str);
 include!("catalog_text.rs");
 include!("catalog_pocket.rs");
+const RECOGNITION: &[Pin] = &[
+    (
+        "ggml-small-q5_1.bin",
+        190_085_487,
+        "AE85E4A935D7A567BD102FE55AFC16BB595BDB618E11B2FC7591BC08120411BB",
+    ),
+    (
+        "ggml-silero-v6.2.0.bin",
+        885_098,
+        "2AA269B785EEB53A82983A20501DDF7C1D9C48E33AB63A41391AC6C9F7FB6987",
+    ),
+];
+const WHISPER_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin";
+const VAD_URL: &str = "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin";
 const TRANSLATOR: &[Pin] = &[
     (
         "_ext.cp312-win_amd64.pyd",
@@ -105,6 +119,8 @@ const REPARSE: u32 = 0x400;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Component {
+    Recognition,
+    Callouts,
     Translator,
     SpanishText,
     RussianText,
@@ -161,6 +177,8 @@ impl Component {
     }
     pub(crate) fn pins(self) -> Vec<Pin> {
         match self {
+            Self::Recognition => RECOGNITION,
+            Self::Callouts => personal::callouts::MODEL,
             Self::Translator => return TRANSLATOR.to_vec(),
             Self::SpanishText => ES_TEXT,
             Self::RussianText => RU_TEXT,
@@ -180,6 +198,8 @@ impl Component {
     }
     fn bundled(self) -> &'static str {
         match self {
+            Self::Recognition => "",
+            Self::Callouts => "personal/mandarin",
             Self::Translator => "languages/runtime",
             Self::SpanishText => "languages/translation/es",
             Self::RussianText => "languages/translation/ru",
@@ -193,6 +213,8 @@ impl Component {
     }
     fn id(self) -> &'static str {
         match self {
+            Self::Recognition => "whisper-small-q5_1-silero-6.2",
+            Self::Callouts => "sensevoice-20240717",
             Self::Translator => "ctranslate2-4.6.0-cp312",
             Self::SpanishText => "en-es-1.0",
             Self::RussianText => "en-ru-1.9",
@@ -208,6 +230,8 @@ impl Component {
     }
     pub(crate) fn label(self) -> &'static str {
         match self {
+            Self::Recognition => "通用语音识别",
+            Self::Callouts => "中文游戏报点",
             Self::Translator => "翻译引擎",
             Self::SpanishText | Self::ChineseText | Self::RussianText | Self::Text(_) => "文字翻译",
             Self::SpanishVoice | Self::RussianVoice | Self::Piper(_) => "默认语音",
@@ -217,6 +241,12 @@ impl Component {
     fn archive(self) -> Option<Archive> {
         let notices: &[&str] = &["README.md", "metadata.json"];
         Some(match self {
+            Self::Recognition => return None,
+            Self::Callouts=>Archive{
+                url:"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
+                bytes:163_002_883,sha:"7D1EFA2138A65B0B488DF37F8B89E3D91A60676E416F515B952358D83DFD347E",
+                prefix:"sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",notices:&["README.md","LICENSE"],
+            },
             Self::Translator=>Archive{
                 url:"https://files.pythonhosted.org/packages/ec/4c/0ecd260233290bee4b2facec4d8e755e57d8781d68f276e1248433993c9f/ctranslate2-4.6.0-cp312-cp312-win_amd64.whl",
                 bytes:19_470_040,sha:"511CDF810A5BF6A2CEC735799E5CD47966E63F8F7688FDEE1B97FED621ABDA00",
@@ -272,13 +302,74 @@ impl Component {
         })
     }
     pub(crate) fn path(self) -> Option<PathBuf> {
-        let bundled = speech::engine_dir()?.join(self.bundled());
+        let engine = speech::engine_dir()?;
+        let cached = cache_root().map(|root| root.join(self.id()));
+        if let Some(path) = cached.filter(|p| self.present(p)) {
+            return Some(path);
+        }
+        // Development builds may have local models. Distribution builds only
+        // ship executable runtimes. Never resolve a native library from an
+        // older application's directory.
+        let bundled = engine.join(self.bundled());
         if self.present(&bundled) {
             return Some(bundled);
         }
-        let cached = cache_root()?.join(self.id());
-        self.present(&cached).then_some(cached)
+        self.previous_model()
     }
+    fn previous_model(self) -> Option<PathBuf> {
+        if !matches!(
+            self,
+            Self::Recognition
+                | Self::Callouts
+                | Self::EnglishMatch
+                | Self::SpanishMatch
+                | Self::ChineseText
+                | Self::SpanishText
+        ) {
+            return None;
+        }
+        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+        if !local.is_absolute() {
+            return None;
+        }
+        // Read-only compatibility with the published 1.0.0 MSI and EXE.
+        // Only data files with the same pins can be reused.
+        for dir in [
+            "zhiyin/Runtime/1.0.0-9019C6EC39A7D03E7714/engine",
+            "Programs/zhiyin/engine",
+        ] {
+            let path = local.join(dir).join(self.bundled());
+            if self.present(&path) && verified_previous(self, &path) {
+                return Some(path);
+            }
+        }
+        None
+    }
+}
+
+fn verified_previous(part: Component, path: &Path) -> bool {
+    use std::sync::{Mutex, OnceLock};
+    // Do not rehash hundreds of MB during every device/status refresh.
+    type Verified = (PathBuf, Vec<SystemTime>, bool);
+    static VERIFIED: OnceLock<Mutex<Vec<Verified>>> = OnceLock::new();
+    let pins = part.pins();
+    let Ok(stamps) = pins
+        .iter()
+        .map(|(name, _, _)| fs::metadata(path.join(name))?.modified())
+        .collect::<io::Result<Vec<_>>>()
+    else {
+        return false;
+    };
+    let Ok(mut cache) = VERIFIED.get_or_init(Default::default).lock() else {
+        return false;
+    };
+    if let Some((_, _, ok)) = cache.iter().find(|(p, s, _)| p == path && *s == stamps) {
+        return *ok;
+    }
+    let ok = personal::checked_files(path, &pins).is_ok();
+    cache.retain(|(p, _, _)| p != path);
+    cache.push((path.to_owned(), stamps, ok));
+    ok
 }
 
 fn cache_root() -> Option<PathBuf> {
@@ -302,6 +393,7 @@ pub(crate) fn runtime_ready() -> bool {
 }
 fn required(to: &str, personal: bool) -> impl Iterator<Item = Component> {
     [
+        crate::catalog::output(to).then_some(Component::Recognition),
         Component::text(to).map(|_| Component::Translator),
         Component::text(to),
         Component::voice(to),
@@ -466,6 +558,10 @@ fn install_at(
         if let Some(archive) = part.archive() {
             download(archive.url, &stage.0.join("archive"), archive.bytes)?;
             unpack(&archive, &stage.0, &pins, active)?;
+        } else if part == Component::Recognition {
+            for (&(name, len, _), url) in pins.iter().zip([WHISPER_URL, VAD_URL]) {
+                download(url, &data.join(name), len)?;
+            }
         } else {
             let source = match part {
                 Component::SpanishMatch => ES_ROOT,
@@ -499,21 +595,30 @@ mod tests {
         use Component::*;
         assert_eq!(
             required("es", true).collect::<Vec<_>>(),
-            [Translator, SpanishText, SpanishVoice, SpanishMatch]
+            [
+                Recognition,
+                Translator,
+                SpanishText,
+                SpanishVoice,
+                SpanishMatch
+            ]
         );
         assert_eq!(
             required("es", false).collect::<Vec<_>>(),
-            [Translator, SpanishText, SpanishVoice]
+            [Recognition, Translator, SpanishText, SpanishVoice]
         );
         assert_eq!(
             required("zh", true).collect::<Vec<_>>(),
-            [Translator, ChineseText]
+            [Recognition, Translator, ChineseText]
         );
-        assert_eq!(required("en", true).collect::<Vec<_>>(), [EnglishMatch]);
+        assert_eq!(
+            required("en", true).collect::<Vec<_>>(),
+            [Recognition, EnglishMatch]
+        );
         for personal in [false, true] {
             assert_eq!(
                 required("ru", personal).collect::<Vec<_>>(),
-                [Translator, RussianText, RussianVoice]
+                [Recognition, Translator, RussianText, RussianVoice]
             );
         }
         assert_eq!(Component::voice("ru"), Some(RussianVoice));
@@ -526,7 +631,9 @@ mod tests {
             base.extend(Component::personal(entry.code));
             assert_eq!(required(entry.code, true).collect::<Vec<_>>(), base);
         }
-        assert_eq!(required("en", false).count(), 0);
+        assert_eq!(required("en", false).collect::<Vec<_>>(), [Recognition]);
+        assert_eq!(Recognition.bytes(), 190_970_585);
+        assert_eq!(Callouts.bytes(), 163_002_883);
         assert_eq!(required("unknown", true).count(), 0);
         assert_eq!(SpanishMatch.bytes(), 146_355_832);
         for part in [
@@ -559,6 +666,11 @@ mod tests {
             INVALID
         );
         assert!(!base.0.join(part.id()).exists());
+    }
+    #[test]
+    #[ignore = "downloads the shared and optional callout models into an isolated store"]
+    fn installs_shared_and_callout_models() {
+        check_install(&[Component::Recognition, Component::Callouts]);
     }
     #[test]
     #[ignore = "online install into isolated staging, never the user's packs"]

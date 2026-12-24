@@ -1,9 +1,9 @@
 use super::*;
 use crate::bundle::EXPANDED;
 use gp::{GpGraphics, RectF};
-const INK: u32 = 0x172035;
-const SUB: u32 = 0x52607c;
-const BLUE: u32 = 0x1669e4;
+const INK: u32 = 0x1f1e1d;
+const SUB: u32 = 0x5c5a54;
+const ACCENT: u32 = 0xc96442;
 
 unsafe fn pill(g: *mut GpGraphics, area: [f32; 4], r: f32, c1: u32, c2: u32) {
     let [x, y, width, height] = area;
@@ -130,22 +130,22 @@ fn error_copy(issue: Issue, zh: bool) -> (String, String, String) {
         ),
         (Issue::Damaged, true) => (
             "文件不完整",
-            "程序或模型没有通过完整性检查。",
+            "应用文件未通过完整性检查。",
             "请从 GitHub 重新下载完整的 zhiyin.exe。",
         ),
         (Issue::Damaged, false) => (
             "Incomplete download",
-            "An application or voice file failed verification.",
+            "An application file failed verification.",
             "Download a fresh copy of zhiyin.exe from GitHub.",
         ),
         (Issue::Disk, true) => (
             "可用空间不足",
             "请在当前用户的本地应用目录所在磁盘上",
-            "腾出至少 1.1 GB 空间，再重试。",
+            "腾出约 100 MB 空间，再重试。",
         ),
         (Issue::Disk, false) => (
             "Not enough free space",
-            "Free at least 1.1 GB on the drive containing",
+            "Free about 100 MB on the drive containing",
             "your local app data, then try again.",
         ),
         (Issue::Busy, true) => (
@@ -215,8 +215,8 @@ unsafe fn draw(dc: HDC, scale: f32, v: View) {
     gp::GdipSetPageUnit(g, gp::UnitPixel);
     gp::GdipSetSmoothingMode(g, gp::SmoothingModeAntiAlias8x8);
     gp::GdipScaleWorldTransform(g, scale, scale, gp::MatrixOrderAppend);
-    gp::GdipGraphicsClear(g, 0xfff7f9fe);
-    pill(g, [-3., -3., 438., 320.], 1., 0xffeff8ff, 0xfff6f3ff);
+    gp::GdipGraphicsClear(g, 0xfffaf9f5);
+    pill(g, [-3., -3., 438., 320.], 1., 0xfffaf9f5, 0xfff3f1ea);
     let active = |b| v.hover == Some(b) || v.focus == Some(b);
     let error = matches!(v.phase, Phase::Failed(_));
     let seconds = if v.animated && !error {
@@ -225,15 +225,15 @@ unsafe fn draw(dc: HDC, scale: f32, v: View) {
         0.
     };
     let close = if active(Button::Close) {
-        0xffd6ddea
+        0xffe5e2d9
     } else {
-        0x99dde4ef
+        0x99eceae1
     };
-    pill(g, [392., 11., 27., 27.], 14., close, close);
+    pill(g, [392., 11., 27., 27.], 9., close, close);
     // A small, animated version of the desktop waveform icon.
     let cy = if error { 67. } else { 81. };
-    for (dy, spread, alpha) in [(9., 3., 0x08), (6., 2., 0x0e), (3., 1., 0x12)] {
-        let color = (alpha << 24) | 0x3979ed;
+    for (dy, spread, alpha) in [(8., 2.5, 0x06), (5., 1.5, 0x0a), (2., 0.8, 0x0e)] {
+        let color = (alpha << 24) | 0x261e19;
         pill(
             g,
             [
@@ -242,12 +242,12 @@ unsafe fn draw(dc: HDC, scale: f32, v: View) {
                 74. + 2. * spread,
                 74. + 2. * spread,
             ],
-            22.,
+            20.,
             color,
             color,
         );
     }
-    pill(g, [179., cy - 37., 74., 74.], 20., 0xff24c0fa, 0xff7759fa);
+    pill(g, [179., cy - 37., 74., 74.], 18., 0xffd97757, 0xffc96442);
     for (i, len) in [12., 27., 43., 23., 35., 16.].iter().enumerate() {
         let movement = if seconds > 0. {
             (seconds * 5.6 + i as f32 * 1.15).sin() * 0.19
@@ -256,7 +256,7 @@ unsafe fn draw(dc: HDC, scale: f32, v: View) {
         };
         let h = len * (1. + movement);
         let x = 191. + i as f32 * 9.;
-        pill(g, [x, cy - h / 2., 5.5, h], 2.75, 0xffffffff, 0xffffffff);
+        pill(g, [x, cy - h / 2., 5.5, h], 2.75, 0xfffaf9f5, 0xfffaf9f5);
     }
     if error {
         for (button, x, w) in [(Button::Retry, 32., 162.), (Button::Download, 206., 194.)] {
@@ -270,34 +270,34 @@ unsafe fn draw(dc: HDC, scale: f32, v: View) {
             };
             let (a, b) = if v.has_download() && button == Button::Retry {
                 if active(button) {
-                    (0xffd9e5ff, 0xffd9e5ff)
+                    (0xffe5e2d9, 0xffe5e2d9)
                 } else {
-                    (0xffe6edfc, 0xffe6edfc)
+                    (0xffefede6, 0xffefede6)
                 }
             } else if active(button) {
-                (0xff0870dc, 0xff335cee)
+                (0xffb85636, 0xffb85636)
             } else {
-                (0xff178cf9, 0xff3769ff)
+                (0xffc96442, 0xffc96442)
             };
-            pill(g, [x, 242., w, 46.], 13., a, b);
+            pill(g, [x, 242., w, 46.], 11., a, b);
         }
     } else {
-        pill(g, [35., 218., 362., 7.], 3.5, 0xffdbe2f2, 0xffdbe2f2);
+        pill(g, [35., 218., 362., 7.], 3.5, 0xffe5e2d9, 0xffe5e2d9);
         if let Phase::Run(Stage::Extracting(n)) = v.phase {
             let w = (n as f32 / EXPANDED as f32 * 362.).clamp(7., 362.);
-            pill(g, [35., 218., w, 7.], 3.5, 0xff18acf6, 0xff5161fa);
+            pill(g, [35., 218., w, 7.], 3.5, 0xffd97757, 0xffc96442);
         } else if matches!(v.phase, Phase::Run(Stage::Opening) | Phase::Finished) {
-            pill(g, [35., 218., 362., 7.], 3.5, 0xff18acf6, 0xff5161fa);
+            pill(g, [35., 218., 362., 7.], 3.5, 0xffd97757, 0xffc96442);
         } else {
             let x = 35. + 128. * (1. - (seconds * 3.8).cos());
-            pill(g, [x, 218., 106., 7.], 3.5, 0xff18acf6, 0xff5161fa);
+            pill(g, [x, 218., 106., 7.], 3.5, 0xffd97757, 0xffc96442);
         }
     }
     gp::GdipDeleteGraphics(g);
     SetBkMode(dc, TRANSPARENT as i32);
     let text = Text { dc, scale, zh };
     text.line("×", [392, 9, 27, 28], 19, 400, SUB, DT_CENTER);
-    text.line("zhiyin", [20, 11, 104, 26], 16, 700, 0x465371, DT_LEFT);
+    text.line("zhiyin", [20, 11, 104, 26], 16, 700, INK, DT_LEFT);
     if let Phase::Failed(issue) = v.phase {
         let (title, line1, line2) = error_copy(issue, zh);
         text.center(&title, 119, 38, 22, 700, INK);
@@ -314,7 +314,7 @@ unsafe fn draw(dc: HDC, scale: f32, v: View) {
                 [32, 242, 162, 46],
                 15,
                 600,
-                BLUE,
+                INK,
                 DT_CENTER,
             );
             text.line(
@@ -351,13 +351,13 @@ unsafe fn draw(dc: HDC, scale: f32, v: View) {
             Phase::Run(Stage::Extracting(_)) => (
                 t("正在准备知音", "Preparing zhiyin"),
                 t(
-                    "首次打开，正在展开并校验离线语音模型",
-                    "Unpacking and verifying speech models",
+                    "正在校验应用文件，语言模型可按需下载",
+                    "Verifying files. Models download on demand.",
                 ),
             ),
             _ => (
                 t("正在打开知音", "Opening zhiyin"),
-                t("本地语音组件已就绪", "Local speech components are ready"),
+                t("应用组件已就绪", "Application files are ready"),
             ),
         };
         text.center(title, 137, 34, 23, 700, INK);
@@ -370,7 +370,7 @@ unsafe fn draw(dc: HDC, scale: f32, v: View) {
                 [298, 233, 99, 23],
                 14,
                 600,
-                BLUE,
+                ACCENT,
                 DT_RIGHT,
             );
             text.center(
@@ -382,7 +382,7 @@ unsafe fn draw(dc: HDC, scale: f32, v: View) {
                 23,
                 13,
                 400,
-                0x61708b,
+                0x86837b,
             );
         } else {
             text.center(

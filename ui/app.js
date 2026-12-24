@@ -33,6 +33,12 @@ function languages(state=s){
   previewName:output.personal?output.name:'英语',callouts:from==='zh'&&to==='en'};
 }
 function languageLocked(){return !s.universal||s.phase!=='idle'||!!s.pack||!!panel||compact}
+function requestCurrentIfNeeded(){
+ const {from,to}=languages();
+ if(!s.universal||(!s.missing?.includes(to)&&!needsSystem(catalogIndex.get(to))))return false;
+ if(!s.pack)send('languages:'+from+':'+to);
+ return true;
+}
 function setLanguages(from,to){
  if(languageLocked()||from===to||!catalogIndex.has(from)||!hasOutput(catalogIndex.get(to)))return;
  send('languages:'+from+':'+to);
@@ -192,8 +198,13 @@ function renderPack(){
     failed?'安装未完成，当前设置已保留。':
     loading?(pct===100?'正在校验和安装…':'正在下载，安装后可离线使用。'):
     pack.demo?'示例需要'+languages().source+'发音。直接按住说话无需下载这份语音。':
-    '仅下载缺少的组件，安装后自动切换。';
- $('packParts').textContent=parts;
+    pack.callouts?'可选组件，用于识别中文游戏报点。下载后自动开启。':
+    pack.personal?'可选组件，可用你的样音合成译音。使用默认音色无需下载。':
+    pack.shared?'所有输入语言共用一份识别模型，只需下载一次。下载后可离线翻译。':
+    '只下载当前语言缺少的组件，其他模型可以继续使用。';
+ const details=Array.isArray(pack.details)?pack.details:[];
+ const lines=details.length>1?details.map(item=>item.name+'  ·  '+item.mb+' MB').join('\n'):parts;
+ if($('packParts').textContent!==lines)$('packParts').textContent=lines;
  $('packFiles').hidden=!parts||system;
  $('packIcon').setAttribute('href',system?'#gear':'#download');
  $('packSettingsClose').hidden=!system;
@@ -227,42 +238,54 @@ window.mini=value=>{compact=value;app.classList.toggle('compact',value);resize()
 resize();
 
 function draw(){
- const ctx=$('ribbons').getContext('2d');
+ const canvas=$('ribbons'), ctx=canvas.getContext('2d');
+ const W=388, H=158;
  ctx.scale(2,2);
- // The two woven bundles share the orb's center but move in opposite directions.
+ // Warm architectural ink-and-terracotta harmonic ribbons across the studio stage.
  const threads=[
-   [[0,'#60c7ff'],[.26,'#5399ff'],[.50,'#6962ff'],[.81,'#b687ff'],[1,'#cd99f5']],
-   [[0,'#98beff'],[.30,'#8696ff'],[.57,'#ad89ff'],[.80,'#f196ed'],[1,'#ffbef6']],
-   [[0,'#65deff'],[.25,'#2bc8f6'],[.5,'#7bafff'],[.76,'#9a93ff'],[1,'#6ccaff']]
+   [[0,'#d9a28c'],[.28,'#d97757'],[.50,'#c96442'],[.74,'#d97757'],[1,'#d9a28c']],
+   [[0,'#c6c1b6'],[.32,'#b89583'],[.52,'#c97b5d'],[.75,'#b89583'],[1,'#c6c1b6']]
  ];
- const inks=threads.map(cols=>{const g=ctx.createLinearGradient(0,0,428,0);for(const [p,c] of cols)g.addColorStop(p,c);return g});
- const dots=[[46,48,2],[81,136,1.3],[18,128,1.9],[329,57,1.7],[384,131,2.6],[299,189,1.9],[123,34,1.6],[59,167,1.8],[389,69,1.3],[105,181,1.5],[363,163,1.4],[38,101,1.2]];
- let prev=0;
+ const inks=threads.map(cols=>{const g=ctx.createLinearGradient(0,0,W,0);for(const [p,c] of cols)g.addColorStop(p,c);return g});
+ let prev=0, t=0;
  function paint(now){
-  if(now && (now-prev<32||document.hidden||compact||panel||s.pack||picker.open)){requestAnimationFrame(paint);return}
+  if(now && (now-prev<34||document.hidden||compact||panel||s.pack||picker.open)){requestAnimationFrame(paint);return}
+  const dt=prev?Math.min(80,now-prev):0;
   prev=now;
-  const t=now*.00057;
-  ctx.clearRect(0,0,428,227);
-  for(let layer=0;layer<3;layer++){
-   const phase=t*(layer===1?-1:1)+layer*1.8;
-   for(let j=0;j<28;j++){
-    let a=j/27;
-    const l=101+Math.sin(phase)*13, r=111+Math.cos(phase*.85)*13;
+  const active=s.mode==='global'||s.phase!=='idle';
+  const speed=s.phase==='thinking'||s.phase==='speaking'?.00135:active?.00072:.00038;
+  t+=dt*speed;
+  const cy=H*.57;
+  ctx.clearRect(0,0,W,H);
+  // Subtle console reference axis & ticks
+  ctx.strokeStyle='rgba(31,30,29,0.06)';
+  ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(16,cy);ctx.lineTo(W-16,cy);ctx.stroke();
+  for(let x=24;x<=W-24;x+=16){
+   const major=x%64===24;
+   ctx.beginPath();ctx.moveTo(x,cy-(major?4:2));ctx.lineTo(x,cy+(major?4:2));ctx.stroke();
+  }
+  const ampScale=s.phase!=='idle'?1.28:active?1.05:.76;
+  for(let layer=0;layer<2;layer++){
+   const phase=t*(layer===1?-1:1)+layer*1.9;
+   const lines=layer===0?14:9;
+   for(let j=0;j<lines;j++){
+    const a=j/(lines-1), k=a-.5;
     ctx.beginPath();
-    ctx.moveTo(-14,l+Math.sin(layer*2+phase*.15)*16+(a-.5)*18);
-    ctx.bezierCurveTo(39,51+a*104+layer*3+6*Math.sin(phase),85,180-107*a+layer*6+8*Math.cos(phase),141,111+12*Math.cos(a+phase));
-    ctx.bezierCurveTo(181,82,233,143,286,117+10*Math.sin(phase+a));
-    ctx.bezierCurveTo(349,42+93*a+16*Math.sin(phase),381,184-112*a+14*Math.cos(phase),444,r+(a-.5)*26);
-    ctx.lineWidth=j===0?.93:.63;
-    ctx.globalAlpha=(.16+.3*Math.pow(Math.abs(2*a-1),2))*(layer===1?.8:.97);
-    ctx.strokeStyle=inks[layer];ctx.stroke();
+    for(let x=0;x<=W;x+=6){
+     const u=x/W;
+     const env=Math.sin(Math.PI*u);
+     const spread=(12+22*env*ampScale)*k;
+     const wave=Math.sin(u*10.5+phase+k*2.4)*11*env*ampScale+Math.sin(u*19-phase*.75+layer)*3.5*env;
+     const y=cy+wave+spread;
+     if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+    }
+    ctx.lineWidth=j===0||j===lines-1?.85:.58;
+    ctx.globalAlpha=(active?.22:.14)+(.22*Math.pow(Math.abs(2*a-1),1.6))*(layer===0?1:.65);
+    ctx.strokeStyle=inks[layer];
+    ctx.stroke();
    }
   }
-  dots.forEach(([x,y,r],i)=>{
-   let f=Math.sin(t+i*29);y+=f*3;
-   ctx.fillStyle=x>210?'#a989ff':'#5aabff';ctx.globalAlpha=.42+.22*f;
-   ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
-  });
   ctx.globalAlpha=1;
   if(!prefersReduced.matches)requestAnimationFrame(paint);
  }
@@ -271,6 +294,7 @@ function draw(){
 draw();
 function show(name) {
  if(!['keys','prefs','setup','test','live','output','enroll'].includes(name))return;
+ if(name==='test'&&s.mode==='off'&&requestCurrentIfNeeded())return;
  if(!panel)prevFocus=document.activeElement;
  if(panel==='test'&&name!=='test'&&name!=='enroll')send('stop');
  if(compact)send('compact');
@@ -296,6 +320,7 @@ function dismiss(){
 let cablePending=false, cableChecking=false, cableStopped=false, cableChecked=false;
 function startCable(){
  if(cablePending||s.mode==='global')return;
+ if(requestCurrentIfNeeded())return;
  cablePending=true;cableStopped=false;cableChecked=false;
  show('setup');
  send('enable');
@@ -326,7 +351,7 @@ function renderCable(live,clients,bypass,gameKey){
  $('cableBrand').textContent=match?match[2]:/VB-Audio/i.test(name)?'':'VB-Audio Virtual Cable';
  $('cableBrand').hidden=!$('cableBrand').textContent;
  $('cableCard').title=name;
- $('cableKey').textContent='按住'+keyName(s.key)+'说话，松开后'+(gameKey?'按住 '+gameKey+' 发送译音':'发送译音');
+ $('cableKey').textContent='按住 '+keyName(s.key)+' 说话，松开后'+(gameKey?'按住 '+gameKey+' 发送译音':'发送译音');
  $('cableDetail').textContent=missing?'知音不会自动安装驱动，也不会更改系统默认设备。':'平时保持知音开启即可传原声。关闭或退出后，请在应用中切回原麦克风。';
  action.disabled=cablePending||cableChecking;
  action.textContent=live?'知道了':cablePending?'正在开启…':missing?'前往 VB-CABLE 官网':failure?'重试开启':'开启翻译';
@@ -438,8 +463,8 @@ function renderOutput(){
   standard+(!s.personalReady?'当前未找到完整的音色模型。':s.profileMs?'开启「本人音色」即可使用已保存的样音，无需重录。':'录制一次样音，就能在支持的语言间共用。');
  $('gameKey').value=s.pttKey||'off';
  $('gameKey').disabled=!!busy;
- $('terms').disabled=!callouts||!!busy||!s.termsReady;
- $('terms').querySelector('small').textContent=!callouts?'仅中文转英语':s.termsReady?'常用报点':'未安装模型';
+ $('terms').disabled=!callouts||!!busy;
+ $('terms').querySelector('small').textContent=!callouts?'仅中文转英语':s.termsReady?'常用报点':'下载报点模型';
  $('terms').setAttribute('aria-checked',callouts&&!!s.gameTerms);
  $('pttHelp').textContent=manual?'译音就绪后，8 秒内按住游戏里的 '+s.pttKey+' 键，直到发送完成。切窗或提前松开会取消。zhiyin 不代按游戏按键。':'松开翻译键后自动发送，适合自由麦。游戏需要按键说话时，请在上面选相同的发言键。';
  $('outputError').hidden=!s.outputError&&!busy;
@@ -545,6 +570,9 @@ function render(){
  const direction=source+' → '+target;
  const gameKey=s.pttKey&&s.pttKey!=='off'?s.pttKey:'';
  const live=s.mode==='global',busy=s.phase!=='idle';
+ const systemMissing=needsSystem(catalogIndex.get(to));
+ const offerPack=s.universal&&!busy&&(systemMissing||s.missing?.includes(to));
+ const sharedMissing=s.recognitionReady===false;
  const bypass=live?s.bypass||[]:[],clients=live?s.connected||[]:[];
  const feedback=voiceFeedback(s);
  renderVoice(feedback,busy);
@@ -558,10 +586,14 @@ function render(){
  $('trialGuide').textContent=s.outputError||'仅在本机播放，不会送入虚拟麦克风。';
  $('version').textContent='zhiyin · '+(s.version||'Windows x64')+' · 虚拟麦克风版';
  app.dataset.mode=s.mode;app.dataset.phase=s.phase;app.dataset.warning=!!risk;
+ const stageShort={opening:'连接中',listening:'采集中',finishing:'收尾中',thinking:'翻译中',waiting:'等待发言',speaking:'发送中'};
+ $('stageStatus').textContent=live?(risk?'需检查':stageShort[s.phase]||(waiting?'等待接入':'直通中')):cablePending?'连接中':offerPack?'待下载':'待机';
+ $('stageMeta').textContent=!s.engine?'引擎不完整':systemMissing?'缺系统语音':offerPack?'模型按需下载':live?(connected?connected:gameKey?'发言键 '+gameKey:'CABLE Output'):s.cable?'VB-CABLE 就绪':'本机试听可用';
  $('headline').textContent=live?(phaseNames[s.phase]||(waiting?'等待应用接入':'原声直通')):cablePending?'正在开启翻译':'语音翻译已关闭';
  if(live&&s.phase==='thinking'&&feedback.short)$('headline').textContent=s.voice?.stage==='ready'?'译音已就绪':'正在合成语音';
  if(live&&!busy&&s.inputMuted)$('headline').textContent='麦克风已静音';
- $('toggle').querySelector('span').textContent=live?'关闭翻译':cablePending?'正在开启…':'开启翻译';
+ $('toggle').querySelector('span').textContent=live?'关闭翻译':cablePending?'正在开启…':offerPack?(systemMissing?'添加系统语音':'下载翻译组件'):'开启翻译';
+ $('toggle').querySelector('use').setAttribute('href',!live&&offerPack?(systemMissing?'#gear':'#download'):'#power');
  if(live&&s.phase==='waiting')$('headline').textContent='请按住 '+gameKey+' 发言';
  $('toggle').setAttribute('aria-pressed',live);
  $('toggle').disabled=$('miniPower').disabled=cablePending;
@@ -582,20 +614,18 @@ function render(){
  for(const el of document.querySelectorAll('[data-key]')){
    el.classList.toggle('picked',Number(el.dataset.key)===s.key);el.disabled=busy;
  }
- const warned=s.error||s.portError||risk||(!s.engine?'找不到离线模型，请重新安装':'');
+ const warned=s.error||s.portError||risk||(!s.engine?'语音引擎不完整，请重新安装':'');
  const during={listening:'已暂停原声，松开后翻译',thinking:'正在本机翻译，请保持录音',speaking:'正在发送'+target+'，发完后再结束录音'};
  const pttHint=live&&gameKey?({idle:'按住翻译键说话，松开后按住 '+gameKey+' 发送',thinking:'正在翻译，请按住游戏发言键 '+gameKey,waiting:'请在 8 秒内按住 '+gameKey+'，直到发送完成',speaking:'请继续按住 '+gameKey+'，直到发送完成'})[s.phase]:'';
  const foot=warned||pttHint||s.outputError||(live?during[s.phase]||(waiting?'请在目标应用中选择 CABLE Output':'按住说'+source+'，松开后发送'+target):cableStopped?'已关闭，请在应用中切回原麦克风':'本地翻译 · 不更改系统默认设备');
  $('foot').textContent=foot;$('foot').title=foot;
  const footer=$('foot').parentElement;
  footer.classList.toggle('warn',!!warned||!!s.outputError);
- const systemMissing=needsSystem(catalogIndex.get(to));
- const offerPack=s.universal&&!busy&&(systemMissing||s.missing?.includes(to));
- $('packCurrent').textContent=systemMissing?'添加'+target+' Windows 语音':'下载'+target+'语言包';
+ $('packCurrent').textContent=systemMissing?'添加'+target+' Windows 语音':sharedMissing?'先选好语言，再下载所需模型':'下载'+target+'翻译组件';
  $('packCurrent').hidden=!offerPack;
  $('foot').hidden=!!offerPack;
  footer.querySelector('svg').style.display=(live||warned||offerPack)?'none':'block';
- $('model').textContent=systemMissing?'缺少'+target+' Windows 语音':offerPack?target+'语言包待下载':s.engine?direction+' · 就绪':'未找到模型';
+ $('model').textContent=systemMissing?'缺少'+target+' Windows 语音':offerPack?(sharedMissing?'翻译组件待下载':target+'语言包待下载'):s.engine?direction+' · 就绪':'未找到引擎';
  $('device').textContent=s.mic||'自动识别'; $('device').title=s.mic||'';
  $('player').textContent=s.player||'系统默认'; $('player').title=s.player||'';
  $('connectLabel').textContent=live?(risk?'请检查':connected?'正在使用':'等待应用接入'):s.cable?'已就绪':'查看设置';

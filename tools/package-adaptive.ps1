@@ -58,26 +58,10 @@ function Test-LiltOfflineImage([string]$Folder,[object[]]$Entries){
             throw "Unexpected language catalog ($nInputs, $nOutputs, $nPersonal)."
         }
         Write-Host "Verified virtual-only routing and language catalog. Cable available = $($route.cableAvailable)."
-        # Use copies of optional packs outside the image to simulate a user
-        # who has already downloaded the Spanish voice and translator.
-        $packs=New-LiltOfflineFolder (Join-Path $env:LOCALAPPDATA 'Lilt\packs')
-        $engine=New-LiltOfflineFolder (Join-Path $packs 'ctranslate2-4.6.0-cp312')
-        foreach($name in @('_ext.cp312-win_amd64.pyd','ctranslate2.dll','cudnn64_9.dll','libiomp5md.dll')){
-            Copy-Item -LiteralPath (Join-Path $project "engine\languages\runtime\$name") -Destination $engine
+        if($route.recognitionReady -ne $false -or $route.defaultDownloadBytes -ne 190970585){
+            throw 'A clean install must request the shared recognition model only for English.'
         }
-        Copy-Item -LiteralPath (Join-Path $project 'engine\languages\voices') -Destination (Join-Path $packs 'es-davefx-v1') -Recurse
-        $lang=Get-LiltOfflineReport $app @('--check-languages')
-        if(!$lang.offline -or $lang.captureStarted -or $lang.playbackStarted -or $lang.cases.Count -ne 2 -or
-           $lang.cases[0].to -ne 'es' -or $lang.cases[1].to -ne 'zh'){throw 'Spanish voice package check failed.'}
-        Write-Host 'Offline Mandarin and Spanish speech verified in both directions.'
-        $profile=Get-LiltOfflineReport $app @('--check-voice-profile')
-        if(!$profile.storageRoundtrip -or !$profile.syntheticReference -or $profile.captureStarted -or $profile.playbackStarted -or
-           !$profile.auditionVerified -or $profile.cases[0].selected.source -ne 'personal' -or $profile.cases[0].englishMs -lt 500){
-            throw 'The offline package could not reload and synthesize its encrypted synthetic sample.'
-        }
-        $terms=Get-LiltOfflineReport $app @('--check-game-voice')
-        if(!$terms.synthetic -or $terms.captureStarted -or !$terms.cases[0].matched){throw 'Bundled SenseVoice check failed.'}
-        Write-Host "Whisper, Pocket TTS and SenseVoice checks passed. Matched audio $($profile.cases[0].englishMs) ms. No microphone capture."
+        Write-Host 'Verified a model-free first run with no microphone capture or automatic downloads.'
     }finally{$env:LOCALAPPDATA=$userData}
 }
 function Add-LiltOfflineFile([string]$Path,[string]$Relative,[string]$Expected){
@@ -125,7 +109,7 @@ function New-LiltCabinet {
 }
 Push-Location -LiteralPath $project
 try {
-    # Reject previous builds before spending time compressing the model payload.
+    # Reject previous builds before spending time compressing the client.
     $entry=Join-Path $bin "$appName.exe"
     $stamp=Join-Path $project 'target\dist-build\virtual-client.sha256'
     if(!(Test-Path -LiteralPath $stamp -PathType Leaf)){
@@ -143,11 +127,17 @@ try {
         if($line -cnotmatch '^([A-F0-9]{64})  (engine\\[A-Za-z0-9.\\_-]+)$'){throw 'Invalid engine manifest.'}
         $relative=$Matches[2]
         $hash=$Matches[1]
-        if($relative.StartsWith('engine\languages\voices\') -or
+        # Explicitly allow runtimes and notices. Models and language-specific
+        # data live outside the application's update and uninstall paths.
+        $runtime=$relative -match '^engine\\(?:[^\\]+\.dll|whisper-cli\.exe|LICENSE-SPEECH\.txt|personal\\[^\\]+\.dll|languages\\runtime\\.+|languages\\translation\\(?:Argos-MIT\.txt|NOTICE\.md|OPUS-MT-CC-BY-4\.0\.txt))$'
+        if(!$runtime -or
             $relative -match '^engine\\languages\\runtime\\(?:_ext\..+|ctranslate2\.dll|cudnn64_9\.dll|libiomp5md\.dll|vcruntime140(?:_1)?\.dll)$'){continue}
         Add-LiltOfflineFile (Join-Path $project $relative) $relative $hash
     }
     Write-LiltNotices
+    if(@($fileNames | Where-Object {$_ -match '(?i)\.(onnx|bin|model|safetensors|gguf)(\.|$)|\\(?:vocab|token_scores)\.json$|\\tokens\.txt$'}).Count){
+        throw 'A model or tokenizer entered the runtime-only payload.'
+    }
     $version=(Select-String -LiteralPath 'Cargo.toml' -Pattern '^version = "(\d+\.\d+\.\d+)"$'|Select-Object -First 1).Matches[0].Groups[1].Value
     if($Format -ne 'Msi'){
         & (Join-Path $installer 'New-DirectBundle.ps1') -Work $work -Files $files.ToArray() -Version $version
@@ -161,7 +151,7 @@ try {
     $db=[Lilt.Build.OfflineMsi]::new($msi,$true)
     try{
         & (Join-Path $installer 'New-OfflineTables.ps1') -Database $db -Work $work -Version $version -ProductCode $productCode -Files $files.ToArray()
-        Write-Host "Compressing $($files.Count) files. Whisper, Pocket TTS, SenseVoice and CPU libraries are local."
+        Write-Host "Compressing $($files.Count) files. Client and CPU runtimes only. Models download on demand."
         New-LiltCabinet
         $db.Save((Join-Path $work 'engine.cab'))
     }finally{$db.Dispose()}
